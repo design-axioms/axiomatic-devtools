@@ -186,6 +186,17 @@ const STYLES = `
     color: light-dark(white, #101215);
     background: var(--tone);
   }
+  .row.nested {
+    padding-inline-start: calc(12px + var(--depth, 0) * 14px);
+    background-image: repeating-linear-gradient(
+      to right,
+      transparent 0 13px,
+      var(--rule) 13px 14px
+    );
+    background-size: calc(var(--depth, 0) * 14px) 100%;
+    background-position: 8px 0;
+    background-repeat: no-repeat;
+  }
 `;
 
 export class AxiomaticDevtoolsElement extends BaseElement {
@@ -194,10 +205,20 @@ export class AxiomaticDevtoolsElement extends BaseElement {
   #pinned: HighlightTarget | null = null;
   #preview: HighlightTarget | null = null;
   #lastResult: EngineAuditResult | null = null;
+  #observer: MutationObserver | null = null;
+  #refreshTimer: ReturnType<typeof setTimeout> | null = null;
 
   #get(selector: string): HTMLElement {
     return this.shadowRoot!.querySelector<HTMLElement>(selector)!;
   }
+
+  #scheduleRefresh = () => {
+    if (this.#refreshTimer !== null) return;
+    this.#refreshTimer = setTimeout(() => {
+      this.#refreshTimer = null;
+      if (this.isConnected) this.refresh();
+    }, 150);
+  };
 
   #onResize = () => {
     if (!this.#get("#panel").hidden || this.#showAllGroups) this.refresh();
@@ -226,6 +247,40 @@ export class AxiomaticDevtoolsElement extends BaseElement {
     view?.addEventListener("resize", this.#onResize);
     view?.addEventListener("scroll", this.#onScroll, true);
     view?.addEventListener("keydown", this.#onKeyDown);
+    view?.addEventListener("popstate", this.#scheduleRefresh);
+    if (typeof MutationObserver === "function" && this.ownerDocument.body) {
+      this.#observer = new MutationObserver((records) => {
+        for (const rec of records) {
+          const target = rec.target as Element | null;
+          if (target?.tagName === "AXM-DEVTOOLS") continue;
+          if (
+            rec.type === "childList" &&
+            Array.from(rec.addedNodes).every(
+              (n) =>
+                n.nodeType === 1 &&
+                ((n as Element).hasAttribute("data-axm-mechanical") ||
+                  (n as Element).tagName === "AXM-DEVTOOLS"),
+            ) &&
+            Array.from(rec.removedNodes).every(
+              (n) =>
+                n.nodeType === 1 &&
+                ((n as Element).hasAttribute("data-axm-mechanical") ||
+                  (n as Element).tagName === "AXM-DEVTOOLS"),
+            )
+          ) {
+            continue;
+          }
+          this.#scheduleRefresh();
+          break;
+        }
+      });
+      this.#observer.observe(this.ownerDocument.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["data-axm-arrangement", "data-axm-columns", "hidden"],
+      });
+    }
     this.refresh();
   }
 
@@ -234,6 +289,13 @@ export class AxiomaticDevtoolsElement extends BaseElement {
     view?.removeEventListener("resize", this.#onResize);
     view?.removeEventListener("scroll", this.#onScroll, true);
     view?.removeEventListener("keydown", this.#onKeyDown);
+    view?.removeEventListener("popstate", this.#scheduleRefresh);
+    this.#observer?.disconnect();
+    this.#observer = null;
+    if (this.#refreshTimer !== null) {
+      clearTimeout(this.#refreshTimer);
+      this.#refreshTimer = null;
+    }
   }
 
   #setup(): void {
@@ -489,6 +551,7 @@ export class AxiomaticDevtoolsElement extends BaseElement {
             <span class="reading mono" title="Row × column gap"><span class="detail">gap</span> ${gap}</span>
           </span>
           <span class="line"><code>${escapeHtml(g.selector)}</code><span class="reading detail">${g.memberCount} member${g.memberCount === 1 ? "" : "s"}</span></span>`,
+            g.depth,
           ),
         );
       });
@@ -508,11 +571,14 @@ export class AxiomaticDevtoolsElement extends BaseElement {
     this.#renderHighlights();
   }
 
-  #row(target: HighlightTarget, content: string): HTMLElement {
+  #row(target: HighlightTarget, content: string, depth = 0): HTMLElement {
     const item = this.ownerDocument.createElement("li");
     const button = this.ownerDocument.createElement("button");
     button.type = "button";
-    button.className = "row";
+    button.className = depth > 0 ? "row nested" : "row";
+    if (depth > 0) {
+      button.style.setProperty("--depth", String(Math.min(depth, 6)));
+    }
     button.id = `${this.#tab}-${target.index}`;
     button.innerHTML = content;
     const selected =
