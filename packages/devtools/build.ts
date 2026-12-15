@@ -1,4 +1,10 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
@@ -73,7 +79,7 @@ execFileSync(
   { cwd: here, stdio: "inherit" },
 );
 
-// 4. Bundle CLI
+// 4. Bundle CLI and ensure executable bit so npm keeps `bin["axm-devtools"]`
 execFileSync(
   esbuildBin,
   [
@@ -91,6 +97,7 @@ execFileSync(
   ],
   { cwd: here, stdio: "inherit" },
 );
+chmodSync(join(distDir, "cli.js"), 0o755);
 
 // 5. Bundle browser IIFE for Playwright injection
 execFileSync(
