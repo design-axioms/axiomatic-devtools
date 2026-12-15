@@ -54,10 +54,14 @@ async function main(): Promise<void> {
           `[${status}] ${r.viewport.name} (${r.viewport.width}x${r.viewport.height}, scale=${r.viewport.fontScale ?? 1}x) · body=${r.engine.zoomReadiness.bodyFontSizePx}px · overflow=${r.engine.documentOverflowPx}px · groups=${r.engine.layoutGroups.length} · errors=${errs} warnings=${warns}`,
         );
         for (const f of r.findings.slice(0, 8)) {
-          console.log(`   - [${f.severity}:${f.check}] ${f.selector}: ${f.message}`);
+          console.log(
+            `   - [${f.severity}:${f.check}] ${f.selector}: ${f.message}`,
+          );
         }
         if (r.findings.length > 8) {
-          console.log(`   ... and ${r.findings.length - 8} more findings (use --json for full output)`);
+          console.log(
+            `   ... and ${r.findings.length - 8} more findings (use --json for full output)`,
+          );
         }
       }
       if (result.zoomDeltaFindings.length > 0) {

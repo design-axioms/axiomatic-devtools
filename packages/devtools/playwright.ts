@@ -65,7 +65,10 @@ function engineBundleSource(): string {
     const here = dirname(fileURLToPath(import.meta.url));
     const direct = join(here, "engine.iife.js");
     const built = join(here, "dist", "engine.iife.js");
-    cachedEngineBundle = readFileSync(existsSync(direct) ? direct : built, "utf8");
+    cachedEngineBundle = readFileSync(
+      existsSync(direct) ? direct : built,
+      "utf8",
+    );
   }
   return cachedEngineBundle;
 }

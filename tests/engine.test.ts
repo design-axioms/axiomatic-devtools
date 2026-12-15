@@ -41,13 +41,15 @@ describe("@design-axioms/devtools v0 engine", () => {
       assert.ok(report.engine.documentOverflowPx >= 120);
       assert.ok(
         report.findings.some(
-          (f) => f.check === "overflow-document" && f.selector === "div#offender",
+          (f) =>
+            f.check === "overflow-document" && f.selector === "div#offender",
         ),
         "should attribute document overflow to div#offender",
       );
       assert.ok(
         report.findings.some(
-          (f) => f.check === "overflow-container" && f.selector === "div#clipped",
+          (f) =>
+            f.check === "overflow-container" && f.selector === "div#clipped",
         ),
         "should detect container-level overflow on div#clipped",
       );

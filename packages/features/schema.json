@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Axiomatic Feature Manifest",
+  "type": "object",
+  "required": ["schemaVersion", "package", "features"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "const": 1 },
+    "package": { "type": "string", "minLength": 1 },
+    "features": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^AXM_[A-Z0-9]+_[A-Z0-9_]+$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["enabled", "stage", "title", "tracking", "activation"],
+        "additionalProperties": false,
+        "properties": {
+          "enabled": { "type": ["boolean", "null"] },
+          "stage": {
+            "enum": [
+              "proposed",
+              "exploring",
+              "accepted",
+              "stabilizing",
+              "stable",
+              "withdrawn"
+            ]
+          },
+          "title": { "type": "string", "minLength": 1 },
+          "tracking": { "type": "string", "format": "uri" },
+          "activation": { "enum": ["explicit", "default"] },
+          "entries": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "js": { "type": "string" },
+              "css": { "type": "string" }
+            }
+          },
+          "docs": { "type": "string" },
+          "introduced": { "type": "string" }
+        }
+      }
+    }
+  }
+}

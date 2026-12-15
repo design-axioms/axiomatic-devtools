@@ -1,0 +1,37 @@
+{
+  "name": "@design-axioms/features",
+  "version": "0.1.0-alpha.0",
+  "description": "Zero-runtime-dependency feature manifest schema, validator, and build-time channel compiler for Axiomatic packages.",
+  "keywords": [
+    "axiomatic",
+    "feature-flags",
+    "nightly",
+    "esbuild"
+  ],
+  "homepage": "https://github.com/design-axioms/axiomatic-devtools/tree/main/packages/features#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/design-axioms/axiomatic-devtools.git",
+    "directory": "packages/features"
+  },
+  "license": "(MIT OR Apache-2.0)",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./schema.json": "./schema.json"
+  },
+  "files": [
+    "dist/",
+    "schema.json"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "tag": "alpha"
+  },
+  "scripts": {
+    "build": "node -e \"import('node:fs').then((fs) => fs.rmSync('dist', { recursive: true, force: true }))\" && tsc -p tsconfig.json && esbuild index.ts --bundle --format=esm --platform=node --target=es2024 --outfile=dist/index.js"
+  }
+}

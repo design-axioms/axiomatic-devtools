@@ -35,6 +35,10 @@
       "types": "./dist/playwright.d.ts",
       "import": "./dist/playwright.js"
     },
+    "./overlay": {
+      "types": "./dist/overlay.d.ts",
+      "import": "./dist/overlay.js"
+    },
     "./engine.iife.js": "./dist/engine.iife.js"
   },
   "files": [
@@ -45,7 +49,8 @@
     "tag": "alpha"
   },
   "scripts": {
-    "build": "node -e \"import('node:fs').then((fs) => fs.rmSync('dist', { recursive: true, force: true }))\" && tsc -p tsconfig.json && esbuild index.ts engine.ts playwright.ts --bundle --splitting --format=esm --platform=neutral --main-fields=module,main --external:node:* --external:@design-axioms/interaction --external:@design-axioms/interaction/* --external:@playwright/test --target=es2024 --outdir=dist --chunk-names=chunks/[name]-[hash] && esbuild cli.ts --bundle --format=esm --platform=node --external:@design-axioms/interaction --external:@design-axioms/interaction/* --external:@playwright/test --target=es2024 --outfile=dist/cli.js --banner:js='#!/usr/bin/env node' && esbuild engine.ts --bundle --format=iife --global-name=__axmDevtools --platform=browser --target=es2024 --outfile=dist/engine.iife.js && chmod +x dist/cli.js"
+    "build": "node build.ts",
+    "build:nightly": "AXM_CHANNEL=nightly node build.ts"
   },
   "dependencies": {
     "@design-axioms/interaction": "0.1.0-alpha.3"

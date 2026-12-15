@@ -1,0 +1,58 @@
+{
+  "$schema": "../features/schema.json",
+  "schemaVersion": 1,
+  "package": "@design-axioms/devtools",
+  "features": {
+    "AXM_DEVTOOLS_STICKY_VIEWPORT": {
+      "enabled": null,
+      "stage": "exploring",
+      "title": "Sticky header viewport-share & scroll-padding audit",
+      "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/1",
+      "activation": "explicit",
+      "entries": {
+        "js": "./experimental/sticky-viewport"
+      },
+      "docs": "experiments/sticky-viewport",
+      "introduced": "0.1.0-nightly"
+    },
+    "AXM_DEVTOOLS_SIBLING_COHERENCE": {
+      "enabled": null,
+      "stage": "exploring",
+      "title": "Sibling Switcher and row-wrap coherence audit",
+      "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/2",
+      "activation": "explicit",
+      "entries": {
+        "js": "./experimental/sibling-coherence"
+      },
+      "docs": "experiments/sibling-coherence",
+      "introduced": "0.1.0-nightly"
+    },
+    "AXM_DEVTOOLS_TRACK_MISMATCH": {
+      "enabled": null,
+      "stage": "proposed",
+      "title": "Track count vs. media-query topology mismatch",
+      "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/3",
+      "activation": "explicit",
+      "docs": "experiments/track-mismatch",
+      "introduced": "0.1.0-nightly"
+    },
+    "AXM_DEVTOOLS_CONTENT_STRESS": {
+      "enabled": null,
+      "stage": "proposed",
+      "title": "Synthetic content stress (unbreakable tokens & N +/- 1 mutations)",
+      "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/4",
+      "activation": "explicit",
+      "docs": "experiments/content-stress",
+      "introduced": "0.1.0-nightly"
+    },
+    "AXM_DEVTOOLS_ATOM_CONTRACT": {
+      "enabled": null,
+      "stage": "proposed",
+      "title": "Atom-contract overrides & ResizeObserver slot-depth auditor",
+      "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/5",
+      "activation": "explicit",
+      "docs": "experiments/atom-contract",
+      "introduced": "0.1.0-nightly"
+    }
+  }
+}
