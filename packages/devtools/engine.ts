@@ -69,6 +69,7 @@ export function describeElement(el: Element): string {
 }
 
 function isElementVisible(el: Element, style: CSSStyleDeclaration): boolean {
+  if (el.tagName === "AXM-DEVTOOLS") return false;
   if (style.display === "none" || style.visibility === "hidden") return false;
   if (el.hasAttribute("hidden") || el.hasAttribute("data-axm-mechanical")) {
     return false;
@@ -91,7 +92,11 @@ export function checkOverflow(doc: Document): {
 
   if (docOverflow > 1) {
     // Find the outermost visible offender(s) extending past the viewport edge.
-    const offenders: Array<{ el: Element; right: number; style: CSSStyleDeclaration }> = [];
+    const offenders: Array<{
+      el: Element;
+      right: number;
+      style: CSSStyleDeclaration;
+    }> = [];
     for (const el of Array.from(doc.body.querySelectorAll("*"))) {
       const style = getComputedStyle(el);
       if (!isElementVisible(el, style)) continue;
@@ -272,7 +277,8 @@ export function checkLayoutAndGaps(doc: Document): {
     const rowGapPx = Number.parseFloat(style.rowGap) || 0;
     const columnGapPx = Number.parseFloat(style.columnGap) || 0;
     const memberCount = Array.from(el.children).filter(
-      (c) => !c.hasAttribute("data-axm-mechanical") && !c.hasAttribute("hidden"),
+      (c) =>
+        !c.hasAttribute("data-axm-mechanical") && !c.hasAttribute("hidden"),
     ).length;
 
     layoutGroups.push({

@@ -10,5 +10,9 @@
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["packages/devtools/**/*.ts", "tests/**/*.ts"]
+  "include": [
+    "packages/devtools/**/*.ts",
+    "packages/features/**/*.ts",
+    "tests/**/*.ts"
+  ]
 }
