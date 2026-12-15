@@ -27,6 +27,18 @@
       "docs": "experiments/sibling-coherence",
       "introduced": "0.1.0-nightly"
     },
+    "AXM_DEVTOOLS_OPTICAL_GROUPING": {
+      "enabled": null,
+      "stage": "exploring",
+      "title": "Optical ink-to-ink grouping collapse audit (hit-box air vs CSS gap)",
+      "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/6",
+      "activation": "explicit",
+      "entries": {
+        "js": "./experimental/optical-grouping"
+      },
+      "docs": "experiments/optical-grouping",
+      "introduced": "0.1.0-nightly"
+    },
     "AXM_DEVTOOLS_TRACK_MISMATCH": {
       "enabled": null,
       "stage": "proposed",

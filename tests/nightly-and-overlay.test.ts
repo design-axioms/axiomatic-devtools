@@ -187,4 +187,73 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
       await browser.close();
     }
   });
+
+  it("detects optical-grouping-collapse when interactive row hit-box air swamps Stack(fused) contrast", async () => {
+    const expOpticalPath = join(
+      process.cwd(),
+      "packages/devtools/dist/experimental/optical-grouping.js",
+    );
+    if (process.env.AXM_CHANNEL !== "nightly") {
+      assert.throws(() => readFileSync(expOpticalPath, "utf8"));
+      return;
+    }
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 320, height: 600 },
+      });
+      await page.setContent(`<!doctype html>
+        <html>
+          <head>
+            <style>
+              body { margin: 0; font: 13px/1.3 system-ui, sans-serif; }
+              .unit { display: flex; flex-direction: column; row-gap: 2px; margin-top: 6px; }
+              .row-btn { display: flex; align-items: center; min-height: 28px; border: 0; background: none; padding: 0; font: inherit; }
+            </style>
+          </head>
+          <body>
+            <div id="rack">
+              <div id="proj-bench" class="unit" data-axm="Stack" data-axm-attachment="fused">
+                <button class="row-btn">bench</button>
+                <button class="row-btn">web</button>
+              </div>
+              <div id="proj-daily" class="unit" data-axm="Stack" data-axm-attachment="fused">
+                <button class="row-btn">daily</button>
+                <button class="row-btn">web</button>
+              </div>
+            </div>
+          </body>
+        </html>`);
+
+      const opticalSrc = readFileSync(expOpticalPath, "utf8").replace(
+        /export\s*\{[^}]*\};?/g,
+        "window.__optical = checkOpticalGrouping;",
+      );
+      await page.addScriptTag({ content: opticalSrc });
+
+      const findings = await page.evaluate(() =>
+        (
+          window as unknown as {
+            __optical: () => Array<{
+              rule: string;
+              selector: string;
+              evidence: { opticalRatio: number; hitAirInPx: number };
+            }>;
+          }
+        ).__optical(),
+      );
+      assert.ok(
+        findings.some(
+          (f) =>
+            f.rule === "optical-grouping.collapse" &&
+            f.selector.includes("div#proj-bench"),
+        ),
+        `expected optical-grouping.collapse on div#proj-bench, got ${JSON.stringify(findings)}`,
+      );
+      assert.ok(findings[0].evidence.hitAirInPx >= 8);
+      assert.ok(findings[0].evidence.opticalRatio < 1.5);
+    } finally {
+      await browser.close();
+    }
+  });
 });
