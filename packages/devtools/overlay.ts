@@ -17,10 +17,17 @@ const BaseElement: typeof HTMLElement =
 
 type ActiveTab = "findings" | "groups";
 
+interface HighlightTarget {
+  readonly index: number;
+  readonly selector: string;
+  readonly label: string;
+  readonly tone: "error" | "warning" | "info" | "group";
+}
+
 interface HighlightBox {
   readonly rect: DOMRect;
   readonly label: string;
-  readonly tone: "error" | "warning" | "info" | "group";
+  readonly tone: HighlightTarget["tone"] | "outline" | "nested";
 }
 
 function escapeHtml(raw: string): string {
@@ -44,224 +51,273 @@ function querySafe(doc: Document, selector: string): Element[] {
 
 const STYLES = `
   :host {
+    --paper: light-dark(#fff, #191b1e);
+    --ink: light-dark(#191c21, #f3f5f7);
+    --muted: light-dark(#545d67, #b1b8c1);
+    --rule: light-dark(#dfe3e7, #35393e);
+    --edge: light-dark(#bdc4cb, #52585f);
+    --accent: light-dark(#1358b5, #8ebeff);
+    --ok: light-dark(#137454, #67d5ae);
+    --warning: light-dark(#915000, #ffbf69);
+    --error: light-dark(#b42632, #ff929b);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     position: fixed;
-    inset-block-end: 1rem;
-    inset-inline-end: 1rem;
+    bottom: 14px;
+    right: 14px;
     z-index: 2147483640;
-    font: 13px/1.45 system-ui, -apple-system, sans-serif;
-    color-scheme: light dark;
+    direction: ltr;
+    white-space: normal;
+    text-align: left;
+    text-transform: none;
+    letter-spacing: normal;
+    font: 12px/1.5 system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
   }
-  .hl-layer {
-    position: fixed;
-    inset: 0;
-    pointer-events: none;
-    z-index: 2147483638;
+  * { box-sizing: border-box; }
+  button {
+    appearance: none;
+    background: none;
+    border: 0;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
   }
+  button:hover, .row:focus-visible { background: light-dark(#f2f5f8, #262a30); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+  .mono, code, dd { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .trigger, .panel {
+    background: var(--paper);
+    border: 1px solid var(--edge);
+    border-radius: 5px;
+    box-shadow: 0 2px 5px #0001, 0 6px 20px #0001;
+  }
+  .trigger {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 10px;
+    font-weight: 650;
+  }
+  .trigger:focus-visible { outline-offset: 2px; }
+  .trigger .mono { font-size: 11px; font-weight: 500; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .ok { color: var(--ok); }
+  .warning { color: var(--warning); }
+  .error { color: var(--error); }
+  .info, .kind { color: var(--accent); }
+  .panel {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    right: 0;
+    width: min(408px, 100vw - 28px);
+    max-height: min(540px, 100dvh - 68px);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .panel:not([hidden]) { display: flex; flex-direction: column; }
+  .head, .tabs, .metrics { display: flex; align-items: center; flex: none; border-bottom: 1px solid var(--rule); }
+  .head { flex-wrap: wrap; padding: 7px 8px 7px 14px; }
+  .head strong { margin-right: auto; font-size: 13px; letter-spacing: -0.02em; }
+  .head button { display: flex; align-items: center; gap: 5px; padding: 5px 7px; color: var(--muted); }
+  .head button[aria-pressed=true], .row[aria-pressed=true] {
+    background: light-dark(#e9f2ff, #20324b);
+  }
+  .head button[aria-pressed=true] { color: var(--accent); }
+  @media (max-width: 360px) {
+    .head svg { display: none; }
+    .head button { padding-inline: 5px; }
+  }
+  .metrics { margin: 0; padding: 9px 0; background: light-dark(#f8f9fa, #141619); }
+  .metrics div { flex: auto; padding: 0 clamp(8px, 3vw, 14px); }
+  .metrics div + div { border-left: 1px solid var(--rule); }
+  dt, .severity { font-size: 10px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; }
+  dt { color: var(--muted); }
+  dd { margin: 2px 0 0; font-size: 13px; font-weight: 500; }
+  .tabs { padding: 0 14px; gap: 18px; }
+  .tabs button { padding: 9px 0 7px; border-bottom: 2px solid transparent; font-weight: 600; color: var(--muted); }
+  .tabs button[aria-selected=true] { border-color: var(--accent); color: var(--ink); }
+  .tabs .mono { margin-left: 4px; font-size: 11px; }
+  #results { overflow: auto; overscroll-behavior: contain; min-height: 56px; }
+  .empty { display: flex; align-items: center; gap: 8px; margin: 0; padding: 19px 14px; color: var(--muted); }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li + li { border-top: 1px solid var(--rule); }
+  .row {
+    display: grid;
+    gap: 3px;
+    width: 100%;
+    padding: 10px 14px;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .row[aria-pressed=true] { box-shadow: inset 3px 0 var(--accent); }
+  .line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+  .detail { color: var(--muted); }
+  .reading { margin-left: auto; font-size: 11px; }
+  code, .kind { font-weight: 600; }
+  .hl-layer { position: fixed; inset: 0; overflow: clip; pointer-events: none; }
+  .hl-error { --tone: var(--error); }
+  .hl-warning { --tone: var(--warning); }
+  .hl-info, .hl-group { --tone: var(--accent); }
+  .hl-outline { --tone: light-dark(#136c70, #78c9ce); }
+  .hl-nested { --tone: light-dark(#6052a4, #b7aafa); }
   .hl-box {
-    position: fixed;
-    box-sizing: border-box;
-    border-radius: 4px;
-    pointer-events: none;
+    position: absolute;
+    outline: 1px solid var(--tone);
+    outline-offset: -1px;
+    background: color-mix(in srgb, var(--tone) 9%, transparent);
   }
-  .hl-error {
-    border: 2px solid #ef4444;
-    background: rgba(239, 68, 68, 0.12);
-  }
-  .hl-warning {
-    border: 2px solid #f59e0b;
-    background: rgba(245, 158, 11, 0.12);
-  }
-  .hl-info,
-  .hl-group {
-    border: 2px solid #38bdf8;
-    background: rgba(56, 189, 248, 0.1);
-  }
+  .hl-box:is(.hl-outline, .hl-nested) { background: color-mix(in srgb, var(--tone) 3%, transparent); }
   .hl-tag {
     position: absolute;
-    inset-block-start: -1.35rem;
-    inset-inline-start: -2px;
-    padding: 0.1rem 0.4rem;
-    border-radius: 3px;
-    font: 600 10px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace;
+    z-index: 1;
+    width: max-content;
+    max-width: 100%;
+    padding: 0 6px;
     white-space: nowrap;
-    color: #fff;
-    background: #0284c7;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font: 600 11px/20px var(--mono);
+    font-variant-numeric: tabular-nums;
+    color: light-dark(white, #101215);
+    background: var(--tone);
   }
-  .hl-error .hl-tag { background: #dc2626; }
-  .hl-warning .hl-tag { background: #d97706; }
-  .pill {
-    position: relative;
-    z-index: 2147483641;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.45rem 0.75rem;
-    border-radius: 999px;
-    border: 1px solid light-dark(#cbd5e1, #334155);
-    background: light-dark(#ffffff, #0f172a);
-    color: light-dark(#0f172a, #f8fafc);
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
-    cursor: pointer;
-    font: inherit;
-    font-weight: 600;
-  }
-  .dot {
-    width: 0.55rem;
-    height: 0.55rem;
-    border-radius: 999px;
-    background: #16a34a;
-  }
-  .dot.warn { background: #d97706; }
-  .dot.err { background: #dc2626; }
-  .panel {
-    position: fixed;
-    z-index: 2147483641;
-    inset-block-end: 3.75rem;
-    inset-inline-end: 1rem;
-    width: min(27rem, calc(100vw - 2rem));
-    max-height: min(34rem, calc(100vh - 5rem));
-    overflow: auto;
-    border-radius: 0.75rem;
-    border: 1px solid light-dark(#cbd5e1, #334155);
-    background: light-dark(#ffffff, #0f172a);
-    color: light-dark(#0f172a, #f8fafc);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
-    padding: 0.875rem;
-    display: none;
-  }
-  .panel.open { display: block; }
-  .head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    padding-bottom: 0.5rem;
-    margin-bottom: 0.5rem;
-    border-bottom: 1px solid light-dark(#e2e8f0, #1e293b);
-  }
-  .head-actions { display: inline-flex; gap: 0.35rem; align-items: center; }
-  .tabs {
-    display: flex;
-    gap: 0.35rem;
-    margin-bottom: 0.625rem;
-  }
-  .tab {
-    padding: 0.25rem 0.6rem;
-    border-radius: 0.375rem;
-    border: 1px solid light-dark(#cbd5e1, #334155);
-    background: transparent;
-    color: inherit;
-    cursor: pointer;
-    font-size: 12px;
-    opacity: 0.75;
-  }
-  .tab.active {
-    opacity: 1;
-    font-weight: 600;
-    background: light-dark(#f1f5f9, #1e293b);
-  }
-  .meta {
-    font-size: 12px;
-    opacity: 0.75;
-    margin-bottom: 0.625rem;
-  }
-  .btn {
-    padding: 0.25rem 0.55rem;
-    border-radius: 0.375rem;
-    border: 1px solid light-dark(#cbd5e1, #334155);
-    background: transparent;
-    color: inherit;
-    cursor: pointer;
-    font-size: 12px;
-  }
-  .btn.active {
-    background: #0284c7;
-    border-color: #0284c7;
-    color: #fff;
-  }
-  ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.45rem; }
-  li {
-    padding: 0.5rem;
-    border-radius: 0.5rem;
-    border: 1px solid light-dark(#e2e8f0, #1e293b);
-    font-size: 12px;
-    cursor: pointer;
-    transition: border-color 0.12s;
-  }
-  li:hover,
-  li.selected {
-    border-color: #38bdf8;
-    background: light-dark(rgba(56, 189, 248, 0.08), rgba(56, 189, 248, 0.12));
-  }
-  .sel { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; }
-  .badge {
-    display: inline-block;
-    padding: 0.05rem 0.35rem;
-    border-radius: 0.25rem;
-    font: 600 10px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
-    background: light-dark(#e2e8f0, #1e293b);
-    margin-inline-end: 0.3rem;
-  }
-  .sev { text-transform: uppercase; font-size: 10px; font-weight: 700; margin-inline-end: 0.35rem; }
-  .sev-error { color: #dc2626; }
-  .sev-warning { color: #d97706; }
-  .sev-info { color: #2563eb; }
 `;
 
 export class AxiomaticDevtoolsElement extends BaseElement {
-  #root: ShadowRoot | null = null;
-  #open = false;
   #tab: ActiveTab = "findings";
   #showAllGroups = false;
-  #pinnedSelector: {
-    selector: string;
-    label: string;
-    tone: HighlightBox["tone"];
-  } | null = null;
-  #hoveredSelector: {
-    selector: string;
-    label: string;
-    tone: HighlightBox["tone"];
-  } | null = null;
+  #pinned: HighlightTarget | null = null;
+  #preview: HighlightTarget | null = null;
   #lastResult: EngineAuditResult | null = null;
-  #onViewportChange = () => {
-    if (this.#open || this.#showAllGroups || this.#pinnedSelector) {
-      this.#lastResult = runEngineAudit(this.ownerDocument);
+
+  #get(selector: string): HTMLElement {
+    return this.shadowRoot!.querySelector<HTMLElement>(selector)!;
+  }
+
+  #onResize = () => {
+    if (!this.#get("#panel").hidden || this.#showAllGroups) this.refresh();
+  };
+
+  #onScroll = () => {
+    if (this.#showAllGroups || this.#preview || this.#pinned)
       this.#renderHighlights();
+  };
+
+  #onKeyDown = (event: KeyboardEvent) => {
+    if (
+      event.key === "Escape" &&
+      !event.defaultPrevented &&
+      !this.#get("#panel").hidden
+    ) {
+      const hadFocus = this.shadowRoot?.activeElement;
+      this.#toggle();
+      if (hadFocus) this.#get(".trigger").focus();
     }
   };
 
   connectedCallback(): void {
-    if (!this.#root) {
-      this.#root = this.attachShadow({ mode: "open" });
-    }
-    this.ownerDocument.defaultView?.addEventListener(
-      "resize",
-      this.#onViewportChange,
-    );
-    this.ownerDocument.defaultView?.addEventListener(
-      "scroll",
-      this.#onViewportChange,
-      true,
-    );
+    if (!this.shadowRoot) this.#setup();
+    const view = this.ownerDocument.defaultView;
+    view?.addEventListener("resize", this.#onResize);
+    view?.addEventListener("scroll", this.#onScroll, true);
+    view?.addEventListener("keydown", this.#onKeyDown);
     this.refresh();
   }
 
   disconnectedCallback(): void {
-    this.ownerDocument.defaultView?.removeEventListener(
-      "resize",
-      this.#onViewportChange,
-    );
-    this.ownerDocument.defaultView?.removeEventListener(
-      "scroll",
-      this.#onViewportChange,
-      true,
-    );
+    const view = this.ownerDocument.defaultView;
+    view?.removeEventListener("resize", this.#onResize);
+    view?.removeEventListener("scroll", this.#onScroll, true);
+    view?.removeEventListener("keydown", this.#onKeyDown);
+  }
+
+  #setup(): void {
+    const root = this.attachShadow({ mode: "open" });
+    root.innerHTML = `
+      <style>${STYLES}</style>
+      <div class="hl-layer" aria-hidden="true"></div>
+      <button type="button" class="trigger" data-action="toggle" aria-controls="panel" aria-expanded="false" title="Axiomatic DevTools">
+        Axm <span class="dot" aria-hidden="true"></span><span class="mono"></span>
+      </button>
+      <section id="panel" class="panel" aria-label="Axiomatic DevTools" hidden>
+        <div class="head">
+          <strong>Axiomatic DevTools</strong>
+          <button type="button" data-action="overlay-groups" aria-pressed="false" title="Outline all [data-axm] groups">
+            <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M6 2H2v4m8-4h4v4M2 10v4h4m8-4v4h-4"/></svg>Outlines
+          </button>
+          <button type="button" data-action="refresh">
+            <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M2.5 7a5.5 5.5 0 1 1 1 4M2.5 2v5H7"/></svg>Re-run
+          </button>
+        </div>
+        <dl class="metrics">
+          <div><dt>Viewport</dt><dd id="viewport"></dd></div>
+          <div><dt>Body</dt><dd id="body-size"></dd></div>
+          <div><dt>Overflow</dt><dd id="overflow"></dd></div>
+        </dl>
+        <div class="tabs" role="tablist" aria-label="Audit results">
+          <button type="button" id="findings" role="tab" aria-controls="results">Findings <span class="mono"></span></button>
+          <button type="button" id="groups" role="tab" aria-controls="results">Layout Groups <span class="mono"></span></button>
+        </div>
+        <div id="results" role="tabpanel"></div>
+      </section>`;
+
+    this.#get(".trigger").onclick = () => this.#toggle();
+    this.#get('[data-action="refresh"]').onclick = () => this.refresh();
+    const outlines = this.#get('[data-action="overlay-groups"]');
+    outlines.onclick = () => {
+      this.#showAllGroups = !this.#showAllGroups;
+      outlines.setAttribute("aria-pressed", String(this.#showAllGroups));
+      this.#renderHighlights();
+    };
+    for (const tab of ["findings", "groups"] as const) {
+      this.#get(`#${tab}`).onclick = () => this.#selectTab(tab);
+    }
+    this.#get(".tabs").onkeydown = (event) => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
+        return;
+      event.preventDefault();
+      const first =
+        event.key === "Home" || (event.key !== "End" && this.#tab === "groups");
+      this.#selectTab(first ? "findings" : "groups");
+      this.#get(`#${this.#tab}`).focus();
+    };
+  }
+
+  #toggle(): void {
+    const panel = this.#get("#panel");
+    panel.hidden = !panel.hidden;
+    this.#get(".trigger").setAttribute("aria-expanded", String(!panel.hidden));
+    if (panel.hidden) {
+      this.#preview = this.#pinned = null;
+      this.#renderHighlights();
+    } else {
+      this.refresh();
+    }
+  }
+
+  #selectTab(tab: ActiveTab): void {
+    if (this.#tab === tab) return;
+    this.#tab = tab;
+    this.#get("#results").scrollTop = 0;
+    this.#render();
   }
 
   /** Re-runs `runEngineAudit(document)` and updates the Shadow DOM drawer + highlights. */
   refresh(): EngineAuditResult {
     this.#lastResult = runEngineAudit(this.ownerDocument);
+    const pin = this.#pinned;
+    if (pin) {
+      const rows =
+        pin.tone === "group"
+          ? this.#lastResult.layoutGroups
+          : this.#lastResult.findings;
+      if (rows[pin.index]?.selector !== pin.selector) this.#pinned = null;
+    }
     this.#render();
     return this.#lastResult;
   }
@@ -273,198 +329,226 @@ export class AxiomaticDevtoolsElement extends BaseElement {
   #collectHighlightBoxes(): HighlightBox[] {
     const boxes: HighlightBox[] = [];
     const doc = this.ownerDocument;
-    if (this.#showAllGroups && this.#lastResult) {
-      for (const el of Array.from(doc.querySelectorAll("[data-axm]"))) {
-        const rect = el.getBoundingClientRect();
-        if (rect.width <= 0 || rect.height <= 0) continue;
-        const kind = el.getAttribute("data-axm") ?? "";
-        const mode =
-          el.getAttribute("data-axm-columns") !== null
-            ? `cols=${el.getAttribute("data-axm-columns")}`
-            : (el.getAttribute("data-axm-arrangement") ?? "");
-        const att = el.getAttribute("data-axm-attachment") ?? "";
-        const label = [kind, mode, att].filter(Boolean).join(" · ");
-        boxes.push({ rect, label, tone: "group" });
+    const active = this.#preview ?? this.#pinned;
+    const matches = active ? querySafe(doc, active.selector).slice(0, 6) : [];
+    if (active) {
+      for (const el of matches) {
+        boxes.push({
+          rect: el.getBoundingClientRect(),
+          label: active.label,
+          tone: active.tone,
+        });
       }
     }
-    const active = this.#hoveredSelector ?? this.#pinnedSelector;
-    if (active) {
-      for (const el of querySafe(doc, active.selector).slice(0, 6)) {
-        const rect = el.getBoundingClientRect();
-        if (rect.width <= 0 && rect.height <= 0) continue;
-        boxes.push({ rect, label: active.label, tone: active.tone });
+    if (this.#showAllGroups) {
+      const nested = new Set<Element>();
+      for (const el of doc.querySelectorAll("[data-axm]")) {
+        const parent = el.parentElement?.closest("[data-axm]");
+        if (parent && !nested.has(parent)) nested.add(el);
+        if (el.tagName === "AXM-DEVTOOLS" || matches.includes(el)) continue;
+        const columns = el.getAttribute("data-axm-columns");
+        const mode = columns
+          ? `${columns} col`
+          : el.getAttribute("data-axm-arrangement");
+        boxes.push({
+          rect: el.getBoundingClientRect(),
+          label: [el.getAttribute("data-axm"), mode]
+            .filter(Boolean)
+            .join(" · "),
+          tone: nested.has(el) ? "nested" : "outline",
+        });
       }
     }
     return boxes;
   }
 
   #renderHighlights(): void {
-    const layer = this.#root?.querySelector(".hl-layer");
-    if (!layer) return;
-    const boxes = this.#collectHighlightBoxes();
+    const layer = this.#get(".hl-layer");
+    const { clientWidth: width, clientHeight: height } = layer;
+    const boxes = this.#collectHighlightBoxes().filter(
+      ({ rect }) =>
+        rect.width > 0 &&
+        rect.height > 0 &&
+        rect.bottom > 0 &&
+        rect.top < height &&
+        rect.right > 0 &&
+        rect.left < width,
+    );
     layer.innerHTML = boxes
       .map(
-        (b) =>
-          `<div class="hl-box hl-${b.tone}" style="left:${b.rect.left}px;top:${b.rect.top}px;width:${b.rect.width}px;height:${b.rect.height}px;"><span class="hl-tag">${escapeHtml(b.label)}</span></div>`,
+        ({ rect, label, tone }) => `
+      <div class="hl-box hl-${tone}" style="left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px"></div>
+      <span class="hl-tag hl-${tone}">${escapeHtml(label)}</span>`,
       )
       .join("");
+
+    // Measure together, then give the active label first choice of space along each edge.
+    const tags = Array.from(layer.querySelectorAll<HTMLElement>(".hl-tag"));
+    const sizes = tags.map((tag) => tag.getBoundingClientRect());
+    const placed: DOMRect[] = [];
+    tags.forEach((tag, i) => {
+      const { rect } = boxes[i];
+      const size = sizes[i];
+      size.y = Math.max(0, rect.top < 24 ? rect.top : rect.top - size.height);
+      size.x = Math.max(0, Math.min(rect.left, width - size.width));
+      for (const other of placed) {
+        if (
+          size.top < other.bottom &&
+          size.bottom > other.top &&
+          size.left < other.right &&
+          size.right > other.left
+        ) {
+          size.x = other.right + 2;
+        }
+      }
+      if (size.right > width || size.left >= rect.right) {
+        tag.hidden = true;
+        return;
+      }
+      tag.style.left = `${size.x}px`;
+      tag.style.top = `${size.y}px`;
+      placed.push(size);
+      placed.sort((a, b) => a.left - b.left);
+    });
   }
 
   #render(): void {
-    if (!this.#root || !this.#lastResult) return;
     const r = this.#lastResult;
-    const errs = r.findings.filter((f) => f.severity === "error").length;
-    const warns = r.findings.filter((f) => f.severity === "warning").length;
-    const dotClass = errs > 0 ? "dot err" : warns > 0 ? "dot warn" : "dot";
-    const label =
-      errs > 0
-        ? `Axm · ${errs} err`
-        : warns > 0
-          ? `Axm · ${warns} warn`
-          : `Axm · OK (${r.layoutGroups.length})`;
-
-    const findingsHtml =
-      r.findings.length === 0
-        ? `<div class="meta">No findings on this viewport.</div>`
-        : `<ul>${r.findings
-            .map((f, idx) => {
-              const selected =
-                this.#pinnedSelector?.selector === f.selector ? "selected" : "";
-              return `<li class="${selected}" data-hl-kind="finding" data-hl-idx="${idx}">
-                <div><span class="sev sev-${f.severity}">${f.severity}</span><span class="sel">${escapeHtml(f.selector)}</span></div>
-                <div>${escapeHtml(f.message)}</div>
-              </li>`;
-            })
-            .join("")}</ul>`;
-
-    const groupsHtml =
-      r.layoutGroups.length === 0
-        ? `<div class="meta">No visible [data-axm] layout groups on this page.</div>`
-        : `<ul>${r.layoutGroups
-            .map((g, idx) => {
-              const selected =
-                this.#pinnedSelector?.selector === g.selector ? "selected" : "";
-              const mode =
-                g.columns !== null
-                  ? `cols=${g.columns}`
-                  : (g.arrangement ?? "");
-              return `<li class="${selected}" data-hl-kind="group" data-hl-idx="${idx}">
-                <div><span class="badge">${escapeHtml(g.kind)}</span>${mode ? `<span class="badge">${escapeHtml(mode)}</span>` : ""}${g.attachment ? `<span class="badge">${escapeHtml(g.attachment)}</span>` : ""}</div>
-                <div class="sel">${escapeHtml(g.selector)}</div>
-                <div class="meta" style="margin:0;">gap ${g.rowGapPx}px × ${g.columnGapPx}px · ${g.memberCount} members</div>
-              </li>`;
-            })
-            .join("")}</ul>`;
-
-    this.#root.innerHTML = `
-      <style>${STYLES}</style>
-      <div class="hl-layer" aria-hidden="true"></div>
-      <div class="panel ${this.#open ? "open" : ""}" role="region" aria-label="Axiomatic DevTools">
-        <div class="head">
-          <strong>Axiomatic DevTools</strong>
-          <div class="head-actions">
-            <button type="button" class="btn ${this.#showAllGroups ? "active" : ""}" data-action="overlay-groups" title="Outline all [data-axm] groups">Outlines</button>
-            <button type="button" class="btn" data-action="refresh">Re-run</button>
-          </div>
-        </div>
-        <div class="meta">
-          ${r.viewport.width}×${r.viewport.height} · body ${r.zoomReadiness.bodyFontSizePx}px · overflow ${r.documentOverflowPx}px · ${r.layoutGroups.length} layout groups
-        </div>
-        <div class="tabs" role="tablist">
-          <button type="button" class="tab ${this.#tab === "findings" ? "active" : ""}" data-tab="findings" role="tab" aria-selected="${this.#tab === "findings"}">Findings (${r.findings.length})</button>
-          <button type="button" class="tab ${this.#tab === "groups" ? "active" : ""}" data-tab="groups" role="tab" aria-selected="${this.#tab === "groups"}">Layout Groups (${r.layoutGroups.length})</button>
-        </div>
-        ${this.#tab === "findings" ? findingsHtml : groupsHtml}
-      </div>
-      <button type="button" class="pill" data-action="toggle" aria-expanded="${this.#open}">
-        <span class="${dotClass}" aria-hidden="true"></span>
-        <span>${label}</span>
-      </button>
-    `;
-
-    this.#renderHighlights();
-
-    this.#root
-      .querySelector('[data-action="toggle"]')
-      ?.addEventListener("click", () => {
-        this.#open = !this.#open;
-        if (!this.#open) {
-          this.#hoveredSelector = null;
-          this.#pinnedSelector = null;
-        }
-        this.refresh();
-      });
-    this.#root
-      .querySelector('[data-action="refresh"]')
-      ?.addEventListener("click", () => {
-        this.refresh();
-      });
-    this.#root
-      .querySelector('[data-action="overlay-groups"]')
-      ?.addEventListener("click", () => {
-        this.#showAllGroups = !this.#showAllGroups;
-        this.#render();
-      });
-    for (const btn of Array.from(this.#root.querySelectorAll("[data-tab]"))) {
-      btn.addEventListener("click", () => {
-        const next = btn.getAttribute("data-tab") as ActiveTab;
-        this.#tab = next;
-        this.#render();
-      });
+    if (!this.shadowRoot || !r) return;
+    const count = r.findings.length;
+    const errors = r.findings.filter((f) => f.severity === "error").length;
+    const warnings = r.findings.filter((f) => f.severity === "warning").length;
+    const status = errors
+      ? "error"
+      : warnings
+        ? "warning"
+        : count
+          ? "info"
+          : "ok";
+    const total = errors || warnings || count;
+    const unit = errors || warnings ? status : "finding";
+    this.#get(".dot").className = `dot ${status}`;
+    this.#get(".trigger .mono").textContent =
+      `${total} ${unit}${total === 1 ? "" : "s"}`;
+    if (this.#get("#panel").hidden) {
+      if (this.#showAllGroups) this.#renderHighlights();
+      return;
     }
 
-    const resolveTarget = (li: Element) => {
-      const kind = li.getAttribute("data-hl-kind");
-      const idx = Number(li.getAttribute("data-hl-idx"));
-      if (kind === "finding") {
-        const f = r.findings[idx];
-        if (!f) return null;
-        return {
+    this.#get("#viewport").textContent =
+      `${r.viewport.width} × ${r.viewport.height}`;
+    this.#get("#body-size").textContent = `${r.zoomReadiness.bodyFontSizePx}px`;
+    this.#get("#overflow").textContent = `${r.documentOverflowPx}px`;
+    this.#get("#overflow").classList.toggle("error", r.documentOverflowPx > 1);
+    this.#get("#findings .mono").textContent = String(count);
+    this.#get("#groups .mono").textContent = String(r.layoutGroups.length);
+    for (const tab of this.shadowRoot.querySelectorAll<HTMLElement>(
+      '[role="tab"]',
+    )) {
+      const selected = tab.id === this.#tab;
+      tab.setAttribute("aria-selected", String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+    }
+
+    const results = this.#get("#results");
+    const focused = this.shadowRoot.activeElement;
+    const focusedId = focused?.matches(".row") ? focused.id : null;
+    this.#preview = null;
+    results.setAttribute("aria-labelledby", this.#tab);
+    const list = this.ownerDocument.createElement("ul");
+    if (this.#tab === "findings") {
+      r.findings.forEach((f, i) => {
+        const target = {
+          index: i,
           selector: f.selector,
           label: `${f.check} · ${f.selector}`,
-          tone: f.severity as HighlightBox["tone"],
+          tone: f.severity,
         };
-      }
-      const g = r.layoutGroups[idx];
-      if (!g) return null;
-      const mode =
-        g.columns !== null ? `cols=${g.columns}` : (g.arrangement ?? "");
-      return {
-        selector: g.selector,
-        label: [g.kind, mode, `${g.rowGapPx}×${g.columnGapPx}px`]
-          .filter(Boolean)
-          .join(" · "),
-        tone: "group" as const,
-      };
-    };
-
-    for (const li of Array.from(
-      this.#root.querySelectorAll("li[data-hl-kind]"),
-    )) {
-      li.addEventListener("mouseenter", () => {
-        this.#hoveredSelector = resolveTarget(li);
-        this.#renderHighlights();
+        list.append(
+          this.#row(
+            target,
+            `
+          <span class="line"><span class="severity ${f.severity}">${f.severity}</span><span class="mono detail">${f.check}</span></span>
+          <code>${escapeHtml(f.selector)}</code>
+          <span class="detail">${escapeHtml(f.message)}</span>`,
+          ),
+        );
       });
-      li.addEventListener("mouseleave", () => {
-        this.#hoveredSelector = null;
-        this.#renderHighlights();
-      });
-      li.addEventListener("click", () => {
-        const target = resolveTarget(li);
-        if (!target) return;
-        const alreadyPinned =
-          this.#pinnedSelector?.selector === target.selector;
-        this.#pinnedSelector = alreadyPinned ? null : target;
-        if (this.#pinnedSelector) {
-          const match = querySafe(
-            this.ownerDocument,
-            this.#pinnedSelector.selector,
-          )[0];
-          match?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-        }
-        this.#render();
+    } else {
+      r.layoutGroups.forEach((g, i) => {
+        const mode = g.columns !== null ? `${g.columns} col` : g.arrangement;
+        const state = [mode, g.attachment].filter(Boolean).join(" · ");
+        const gap = `${g.rowGapPx}px × ${g.columnGapPx}px`;
+        const label = [g.kind, mode, gap].filter(Boolean).join(" · ");
+        list.append(
+          this.#row(
+            { index: i, selector: g.selector, label, tone: "group" },
+            `
+          <span class="line">
+            <span class="kind">${escapeHtml(g.kind)}</span><span class="mono detail">${escapeHtml(state)}</span>
+            <span class="reading mono" title="Row × column gap"><span class="detail">gap</span> ${gap}</span>
+          </span>
+          <span class="line"><code>${escapeHtml(g.selector)}</code><span class="reading detail">${g.memberCount} member${g.memberCount === 1 ? "" : "s"}</span></span>`,
+          ),
+        );
       });
     }
+    if (list.childElementCount) {
+      results.replaceChildren(list);
+    } else {
+      results.innerHTML =
+        this.#tab === "findings"
+          ? `<p class="empty"><svg class="ok" aria-hidden="true" viewBox="0 0 16 16"><path d="m2 8 4 4 8-8"/></svg>No findings on this viewport.</p>`
+          : `<p class="empty">No visible <code>[data-axm]</code> layout groups.</p>`;
+    }
+    if (focusedId)
+      (
+        this.shadowRoot.getElementById(focusedId) ?? this.#get(`#${this.#tab}`)
+      ).focus();
+    this.#renderHighlights();
+  }
+
+  #row(target: HighlightTarget, content: string): HTMLElement {
+    const item = this.ownerDocument.createElement("li");
+    const button = this.ownerDocument.createElement("button");
+    button.type = "button";
+    button.className = "row";
+    button.id = `${this.#tab}-${target.index}`;
+    button.innerHTML = content;
+    const selected =
+      this.#pinned?.index === target.index && this.#pinned.tone === target.tone;
+    if (selected) this.#pinned = target;
+    button.setAttribute("aria-pressed", String(selected));
+    button.onmouseenter = button.onfocus = () => {
+      this.#preview = target;
+      this.#renderHighlights();
+    };
+    button.onmouseleave = button.onblur = () => {
+      if (this.#preview !== target) return;
+      this.#preview = null;
+      this.#renderHighlights();
+    };
+    button.onclick = () => {
+      const pin = this.#pinned !== target;
+      this.shadowRoot
+        ?.querySelector('.row[aria-pressed="true"]')
+        ?.setAttribute("aria-pressed", "false");
+      this.#pinned = pin ? target : null;
+      button.setAttribute("aria-pressed", String(pin));
+      if (pin) {
+        const match = querySafe(this.ownerDocument, target.selector)[0];
+        const reduceMotion = this.ownerDocument.defaultView?.matchMedia(
+          "(prefers-reduced-motion: reduce)",
+        ).matches;
+        match?.scrollIntoView({
+          block: "nearest",
+          behavior: reduceMotion ? "instant" : "smooth",
+        });
+      }
+      this.#renderHighlights();
+    };
+    item.append(button);
+    return item;
   }
 }
 

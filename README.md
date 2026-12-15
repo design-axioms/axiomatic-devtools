@@ -17,6 +17,16 @@ axm-devtools audit http://localhost:5173
 axm-devtools audit http://localhost:5173 --json
 ```
 
+## Browser overlay
+
+```ts
+import { mountAxiomaticDevtools } from "@design-axioms/devtools/overlay";
+
+mountAxiomaticDevtools(); // Call after document.body exists.
+```
+
+Open **Axm** to inspect findings and layout groups. Use the left and right arrow keys to switch tabs. Hover or focus a row to preview its bounds; click or press Enter or Space to pin or unpin it. **Outlines** shows all groups independently of the drawer. **Re-run** refreshes the audit. Escape closes the drawer and clears the pin.
+
 ## Programmatic (Playwright)
 
 ```ts

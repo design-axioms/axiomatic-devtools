@@ -1,6 +1,6 @@
 {
   "name": "@design-axioms/devtools",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.2",
   "description": "Cross-pillar audit engine, Playwright runner, and CLI for Axiomatic (Color, Layout, Interaction).",
   "keywords": [
     "axiomatic",

@@ -1,8 +1,22 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { chromium } from "@playwright/test";
+import { chromium, type Page } from "@playwright/test";
+import { buildSync } from "esbuild";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
+async function mountOverlay(page: Page) {
+  const bundle = buildSync({
+    entryPoints: ["packages/devtools/dist/overlay.js"],
+    bundle: true,
+    write: false,
+    globalName: "overlay",
+  });
+  await page.addScriptTag({
+    content: `${bundle.outputFiles[0].text}\noverlay.mountAxiomaticDevtools();`,
+  });
+  return page.locator("axm-devtools");
+}
 
 describe("nightly experimental checks & <axm-devtools> overlay", () => {
   it("mounts <axm-devtools> Shadow DOM overlay without polluting host findings", async () => {
@@ -15,36 +29,79 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         <html>
           <head><style>body { margin: 0; font-size: 1rem; }</style></head>
           <body>
-            <main data-axm="Stack"><p>Clean page</p></main>
+            <main data-axm="Stack"><div data-axm="Grid">Clean page</div></main>
+            <aside data-axm="Switcher" style="position:absolute;right:0;top:3px;width:8px;height:40px"></aside>
           </body>
         </html>`);
-
-      // Bundle and execute overlay via esbuild-built dist/overlay.js using a page module
-      const overlayCode = readFileSync(
-        join(process.cwd(), "packages/devtools/dist/overlay.js"),
-        "utf8",
-      );
-      const engineCode = readFileSync(
-        join(process.cwd(), "packages/devtools/dist/engine.iife.js"),
-        "utf8",
-      );
-      assert.ok(overlayCode.includes("axm-devtools"));
-      await page.addScriptTag({ content: engineCode });
-
-      const clean = await page.evaluate(() =>
-        (
-          window as unknown as {
-            __axmDevtools: {
-              runEngineAudit: () => {
-                findings: unknown[];
-                layoutGroups: unknown[];
-              };
-            };
-          }
-        ).__axmDevtools.runEngineAudit(),
-      );
+      await page.addScriptTag({
+        path: "packages/devtools/dist/engine.iife.js",
+      });
+      const audit = () =>
+        page.evaluate(() =>
+          (
+            window as unknown as {
+              __axmDevtools: typeof import("../packages/devtools/engine.ts");
+            }
+          ).__axmDevtools.runEngineAudit(),
+        );
+      const clean = await audit();
       assert.equal(clean.findings.length, 0);
-      assert.equal(clean.layoutGroups.length, 1);
+      const overlay = await mountOverlay(page);
+      await overlay.getByRole("button", { name: /Axm/ }).click();
+      await overlay.getByRole("button", { name: "Outlines" }).click();
+      assert.deepEqual(await audit(), clean);
+
+      const tags = await overlay
+        .locator(".hl-tag:visible")
+        .evaluateAll((labels) =>
+          labels.map((label) => label.getBoundingClientRect().toJSON()),
+        );
+      assert.equal(tags.length, 3);
+      for (const tag of tags) {
+        assert.ok(tag.top >= 0 && tag.left >= 0 && tag.right <= 1024);
+      }
+      assert.ok(
+        tags[0].right <= tags[1].left,
+        "nested labels should not overlap",
+      );
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it("previews and pins results from the keyboard without losing focus", async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 390, height: 600 },
+      });
+      await page.setContent(`<!doctype html><style>body { font-size: 14px; }</style>
+        <main data-axm="Grid" style="display:grid;gap:8px 12px">Content</main>`);
+      const overlay = await mountOverlay(page);
+      const trigger = overlay.getByRole("button", { name: /Axm/ });
+      await trigger.press("Enter");
+      await overlay.getByRole("tab", { name: /Findings/ }).press("Tab");
+      const row = overlay.getByRole("tabpanel").getByRole("button");
+      assert.match(
+        await overlay.locator(".hl-tag").innerText(),
+        /zoom-readiness/,
+      );
+      await page.keyboard.press("Space");
+      assert.equal(await row.getAttribute("aria-pressed"), "true");
+      await page.keyboard.press("Shift+Tab");
+      assert.equal(await overlay.locator(".hl-tag:visible").count(), 1);
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("Tab");
+      assert.match(
+        await overlay.locator(".hl-tag").innerText(),
+        /Grid.*8px × 12px/,
+      );
+      await page.keyboard.press("Enter");
+      assert.equal(await row.getAttribute("aria-pressed"), "true");
+      await page.keyboard.press("Escape");
+      assert.equal(await trigger.getAttribute("aria-expanded"), "false");
+      assert.ok(await trigger.evaluate((button) => button.matches(":focus")));
+      assert.equal(await overlay.locator(".hl-box").count(), 0);
     } finally {
       await browser.close();
     }
