@@ -30,6 +30,8 @@ export interface DevtoolsFinding {
 export interface LayoutGroupSnapshot {
   readonly selector: string;
   readonly kind: string;
+  /** Number of enclosing `[data-axm]` ancestors (0 = top-level group). */
+  readonly depth: number;
   readonly attachment: string | null;
   readonly framing: string | null;
   readonly arrangement: string | null;
@@ -295,9 +297,15 @@ export function checkLayoutAndGaps(doc: Document): {
         !c.hasAttribute("data-axm-mechanical") && !c.hasAttribute("hidden"),
     ).length;
 
+    let depth = 0;
+    for (let anc = el.parentElement; anc; anc = anc.parentElement) {
+      if (anc.hasAttribute("data-axm")) depth++;
+    }
+
     layoutGroups.push({
       selector: describeElement(el),
       kind,
+      depth,
       attachment: el.getAttribute("data-axm-attachment"),
       framing: el.getAttribute("data-axm-framing"),
       arrangement: el.getAttribute("data-axm-arrangement"),
