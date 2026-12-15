@@ -3,8 +3,17 @@ name: Publish
 on:
   release:
     types: [published]
+  schedule:
+    - cron: "0 8 * * *"
   workflow_dispatch:
     inputs:
+      channel:
+        description: "Build & publish channel (stable or nightly)"
+        type: choice
+        options:
+          - stable
+          - nightly
+        default: nightly
       dry_run:
         description: "Run npm publish --dry-run instead of publishing"
         type: boolean
@@ -23,8 +32,9 @@ jobs:
     name: Validate (stable + nightly)
     uses: ./.github/workflows/ci.yml
 
-  publish:
-    name: Publish @design-axioms/features & @design-axioms/devtools
+  publish-stable:
+    name: Publish stable (@design-axioms/features & @design-axioms/devtools)
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.channel == 'stable')
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -62,3 +72,53 @@ jobs:
               (cd "$pkg" && npm publish --provenance --access public --tag "$DIST_TAG")
             fi
           done
+
+  publish-nightly:
+    name: Publish nightly (@design-axioms/devtools@nightly)
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.channel == 'nightly')
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+      - run: pnpm install --frozen-lockfile
+      - name: Build nightly channel
+        run: AXM_CHANNEL=nightly pnpm build:nightly
+      - name: Stamp immutable nightly version & exports
+        run: |
+          export DATE=$(date -u +%Y%m%d)
+          export RUN_NUM="${{ github.run_number }}"
+          node -e '
+            const fs = require("fs");
+            const manifest = JSON.parse(fs.readFileSync("packages/devtools/features.json", "utf8"));
+            const pkgPath = "packages/devtools/package.json";
+            const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+            const base = pkg.version.split("-")[0];
+            pkg.version = `${base}-nightly.${process.env.DATE}.${process.env.RUN_NUM}`;
+            for (const entry of Object.values(manifest.features)) {
+              if (entry.enabled === null && entry.entries?.js) {
+                const sub = entry.entries.js;
+                pkg.exports[sub] = {
+                  types: `./dist/${sub.replace(/^\.\//, "")}.d.ts`,
+                  import: `./dist/${sub.replace(/^\.\//, "")}.js`,
+                };
+              }
+            }
+            fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
+            console.log("Stamped nightly version:", pkg.version);
+          '
+      - name: Publish nightly dist-tag (never advances alpha or latest)
+        working-directory: packages/devtools
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+            npm publish --dry-run --provenance --access public --tag nightly
+          else
+            npm publish --provenance --access public --tag nightly
+          fi
