@@ -30,7 +30,7 @@ describe("@design-axioms/features manifest compiler", () => {
     assert.equal(nightlyFlags.AXM_DEVTOOLS_SIBLING_COHERENCE, true);
 
     assert.equal(activeExperimentalEntries(manifest, "stable").length, 0);
-    assert.equal(activeExperimentalEntries(manifest, "nightly").length, 2);
+    assert.equal(activeExperimentalEntries(manifest, "nightly").length, 3);
 
     const defines = esbuildDefines(manifest, "stable");
     assert.equal(
@@ -91,6 +91,11 @@ describe("@design-axioms/features manifest compiler", () => {
       existsSync(join(expDir, "sibling-coherence.js")),
       isNightly,
       `expected sibling-coherence.js presence to be ${isNightly}`,
+    );
+    assert.equal(
+      existsSync(join(expDir, "optical-grouping.js")),
+      isNightly,
+      `expected optical-grouping.js presence to be ${isNightly}`,
     );
   });
 });
