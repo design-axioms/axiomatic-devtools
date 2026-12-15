@@ -165,6 +165,20 @@ export function checkOverflow(doc: Document): {
         (c) => c.scrollWidth - c.clientWidth > 2 && c.clientWidth > 20,
       );
       if (childSpills) continue;
+      // Ignore `overflow-x: visible` containers whose overflow is caused solely
+      // by an intentionally positioned (`absolute`/`fixed`) adornment that still
+      // fits inside the viewport (e.g., an external resize handle `#grip`).
+      if (style.overflowX === "visible") {
+        const elRect = el.getBoundingClientRect();
+        const inFlowSpills = Array.from(el.children).some((c) => {
+          const cs = getComputedStyle(c);
+          if (cs.position === "absolute" || cs.position === "fixed") {
+            return false;
+          }
+          return c.getBoundingClientRect().right > elRect.right + 2;
+        });
+        if (!inFlowSpills) continue;
+      }
       seenContainers.add(el);
       findings.push({
         check: "overflow-container",
