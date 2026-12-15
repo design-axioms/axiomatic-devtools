@@ -1,0 +1,61 @@
+{
+  "name": "@design-axioms/devtools",
+  "version": "0.1.0-alpha.0",
+  "description": "Cross-pillar audit engine, Playwright runner, and CLI for Axiomatic (Color, Layout, Interaction).",
+  "keywords": [
+    "axiomatic",
+    "devtools",
+    "audit",
+    "layout",
+    "spacing",
+    "accessibility",
+    "playwright"
+  ],
+  "homepage": "https://github.com/design-axioms/axiomatic-devtools#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/design-axioms/axiomatic-devtools.git",
+    "directory": "packages/devtools"
+  },
+  "license": "(MIT OR Apache-2.0)",
+  "type": "module",
+  "bin": {
+    "axm-devtools": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./engine": {
+      "types": "./dist/engine.d.ts",
+      "import": "./dist/engine.js"
+    },
+    "./playwright": {
+      "types": "./dist/playwright.d.ts",
+      "import": "./dist/playwright.js"
+    },
+    "./engine.iife.js": "./dist/engine.iife.js"
+  },
+  "files": [
+    "dist/"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "tag": "alpha"
+  },
+  "scripts": {
+    "build": "node -e \"import('node:fs').then((fs) => fs.rmSync('dist', { recursive: true, force: true }))\" && tsc -p tsconfig.json && esbuild index.ts engine.ts playwright.ts --bundle --splitting --format=esm --platform=neutral --main-fields=module,main --external:node:* --external:@design-axioms/interaction --external:@design-axioms/interaction/* --external:@playwright/test --target=es2024 --outdir=dist --chunk-names=chunks/[name]-[hash] && esbuild cli.ts --bundle --format=esm --platform=node --external:@design-axioms/interaction --external:@design-axioms/interaction/* --external:@playwright/test --target=es2024 --outfile=dist/cli.js --banner:js='#!/usr/bin/env node' && esbuild engine.ts --bundle --format=iife --global-name=__axmDevtools --platform=browser --target=es2024 --outfile=dist/engine.iife.js && chmod +x dist/cli.js"
+  },
+  "dependencies": {
+    "@design-axioms/interaction": "0.1.0-alpha.3"
+  },
+  "peerDependencies": {
+    "@playwright/test": ">=1.40.0"
+  },
+  "peerDependenciesMeta": {
+    "@playwright/test": {
+      "optional": true
+    }
+  }
+}

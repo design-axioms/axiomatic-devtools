@@ -1,0 +1,24 @@
+# `@design-axioms/devtools`
+
+Cross-pillar audit engine, Playwright runner, and CLI for Axiomatic (`@design-axioms/color`, `@design-axioms/layout`, `@design-axioms/interaction`).
+
+## v0 Checks
+
+1. **Overflow attribution (`overflow-document`, `overflow-container`)** — identifies outermost visible elements extending past the viewport and non-scrollable containers whose content spills past `clientWidth`.
+2. **Zoom readiness (`zoom-readiness`)** — inspects stylesheet `px` vs. `rem` usage and verifies real `200%` root font-size scaling delta across viewports.
+3. **Spacing Algebra & Layout telemetry (`gap-inversion`)** — reports live `[data-axm]` group state (`Switcher`, `Grid`, `Stack`, `Lead`, `Cluster`) and flags open vertical nesting where `inner rowGap > outer rowGap` without an intervening `[data-axm-enclosure]`.
+4. **Path-independence latch & `ResizeObserver` loop detection (`layout-latch`, `resize-observer-loop`)** — sweeps viewport width away and back to verify mode-independent convergence.
+5. **Unified Interaction audit (`interaction`)** — runs `@design-axioms/interaction`'s visible-only target and accessibility auditor alongside layout checks.
+
+## CLI
+
+```bash
+axm-devtools audit http://localhost:5173
+axm-devtools audit http://localhost:5173 --json
+```
+
+## Programmatic (Playwright)
+
+```ts
+import { auditPage, auditUrl, DEFAULT_VIEWPORTS } from "@design-axioms/devtools/playwright";
+```
