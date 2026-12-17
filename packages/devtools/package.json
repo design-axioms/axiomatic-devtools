@@ -53,7 +53,7 @@
     "build:nightly": "AXM_CHANNEL=nightly node build.ts"
   },
   "dependencies": {
-    "@design-axioms/interaction": "0.1.0-alpha.3"
+    "@design-axioms/interaction": "0.1.0-alpha.4"
   },
   "peerDependencies": {
     "@playwright/test": ">=1.40.0"
