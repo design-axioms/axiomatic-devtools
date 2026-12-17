@@ -5,15 +5,38 @@ function printHelp(): void {
   console.log(`axm-devtools — Cross-pillar audit CLI for Axiomatic
 
 Usage:
-  axm-devtools audit <url> [--json] [--no-interaction] [--no-latch]
+  axm-devtools audit <url> [--json] [--no-interaction] [--no-latch] [--experimental[=a,b]]
 
-Checks (v0):
+Checks (stable):
   1. Document + container-level horizontal overflow attribution
   2. Zoom readiness (px vs rem rules + 200% root font-size scaling delta)
-  3. Spacing Algebra gap provenance (inner >= outer) + live Layout telemetry
+  3. Spacing Algebra gap provenance (inner > outer) + live Layout telemetry
   4. Path-independence latch & ResizeObserver loop detection
   5. Unified @design-axioms/interaction visible-only audit pass
+
+Options:
+  --json                       Emit full JSON report (including checkStatuses)
+  --no-interaction             Skip @design-axioms/interaction pass
+  --no-latch                   Skip width-sweep path-independence latch check
+  --experimental[=c1,c2]       Opt into nightly experimental checks (nightly builds only)
 `);
+}
+
+function parseExperimentalFlag(
+  args: readonly string[],
+): boolean | string[] | undefined {
+  for (const arg of args) {
+    if (arg === "--experimental") return true;
+    if (arg.startsWith("--experimental=")) {
+      const list = arg
+        .slice("--experimental=".length)
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      return list.length > 0 ? list : true;
+    }
+  }
+  return undefined;
 }
 
 async function main(): Promise<void> {
@@ -32,6 +55,7 @@ async function main(): Promise<void> {
   const asJson = args.includes("--json");
   const interaction = !args.includes("--no-interaction");
   const checkLatch = !args.includes("--no-latch");
+  const experimental = parseExperimentalFlag(args);
 
   const browser = await chromium.launch({ headless: true });
   try {
@@ -40,12 +64,14 @@ async function main(): Promise<void> {
     const result = await auditUrl(page, url, DEFAULT_VIEWPORTS, {
       interaction,
       checkLatch,
+      experimental,
     });
 
     if (asJson) {
       console.log(JSON.stringify(result, null, 2));
     } else {
-      console.log(`Axiomatic DevTools Audit — ${result.url}\n`);
+      const channel = result.reports[0]?.engine.channel ?? "stable";
+      console.log(`Axiomatic DevTools Audit (${channel}) — ${result.url}\n`);
       for (const r of result.reports) {
         const errs = r.findings.filter((f) => f.severity === "error").length;
         const warns = r.findings.filter((f) => f.severity === "warning").length;
@@ -54,20 +80,29 @@ async function main(): Promise<void> {
           `[${status}] ${r.viewport.name} (${r.viewport.width}x${r.viewport.height}, scale=${r.viewport.fontScale ?? 1}x) · body=${r.engine.zoomReadiness.bodyFontSizePx}px · overflow=${r.engine.documentOverflowPx}px · groups=${r.engine.layoutGroups.length} · errors=${errs} warnings=${warns}`,
         );
         for (const f of r.findings.slice(0, 8)) {
-          console.log(
-            `   - [${f.severity}:${f.check}] ${f.selector}: ${f.message}`,
-          );
+          const tag = f.feature
+            ? `${f.severity}:${f.rule} [nightly]`
+            : `${f.severity}:${f.rule}`;
+          console.log(`   - [${tag}] ${f.selector}: ${f.message}`);
         }
         if (r.findings.length > 8) {
           console.log(
             `   ... and ${r.findings.length - 8} more findings (use --json for full output)`,
           );
         }
+        const unsupported = r.checkStatuses.filter(
+          (s) => s.status === "unsupported",
+        );
+        for (const u of unsupported) {
+          console.log(
+            `   - [unsupported:${u.check}] ${u.reason ?? "Not available in this build channel."}`,
+          );
+        }
       }
       if (result.zoomDeltaFindings.length > 0) {
         console.log("\nZoom scaling delta:");
         for (const f of result.zoomDeltaFindings) {
-          console.log(`   - [${f.severity}:${f.check}] ${f.message}`);
+          console.log(`   - [${f.severity}:${f.rule}] ${f.message}`);
         }
       }
     }

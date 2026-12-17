@@ -3,24 +3,20 @@
  *
  * @experimental AXM_DEVTOOLS_STICKY_VIEWPORT
  */
-import { describeElement } from "../engine.ts";
+import {
+  attachElementRef,
+  describeElement,
+  type DevtoolsFinding,
+} from "../types.ts";
 
-export interface StickyViewportFinding {
-  readonly schemaVersion: 1;
-  readonly check: "sticky-viewport";
-  readonly rule: "sticky-viewport.share" | "sticky-viewport.scroll-padding";
-  readonly feature: "AXM_DEVTOOLS_STICKY_VIEWPORT";
-  readonly severity: "warning" | "error";
-  readonly confidence: "observed" | "confirmed";
-  readonly selector: string;
-  readonly summary: string;
-  readonly evidence: {
-    readonly stickyHeightPx: number;
-    readonly viewportHeightPx: number;
-    readonly viewportShare: number;
-    readonly scrollPaddingTopPx: number;
-  };
+export interface StickyViewportEvidence extends Record<string, unknown> {
+  readonly stickyHeightPx: number;
+  readonly viewportHeightPx: number;
+  readonly viewportShare: number;
+  readonly scrollPaddingTopPx: number;
 }
+
+export type StickyViewportFinding = DevtoolsFinding<StickyViewportEvidence>;
 
 export interface StickyViewportOptions {
   /** Experimental default threshold for sticky chrome height / viewport height (default: 0.25). */
@@ -58,7 +54,7 @@ export function checkStickyViewport(
     if (rect.width < doc.documentElement.clientWidth * 0.5) continue;
 
     const share = rect.height / viewportHeight;
-    const evidence = {
+    const evidence: StickyViewportEvidence = {
       stickyHeightPx: Math.round(rect.height),
       viewportHeightPx: viewportHeight,
       viewportShare: Number(share.toFixed(3)),
@@ -66,31 +62,41 @@ export function checkStickyViewport(
     };
 
     if (share > maxShare) {
-      findings.push({
-        schemaVersion: 1,
-        check: "sticky-viewport",
-        rule: "sticky-viewport.share",
-        feature: "AXM_DEVTOOLS_STICKY_VIEWPORT",
-        severity: share > 0.35 ? "error" : "warning",
-        confidence: "confirmed",
-        selector: describeElement(el),
-        summary: `Sticky header consumes ${Math.round(share * 100)}% (${Math.round(rect.height)}px / ${viewportHeight}px) of the viewport height.`,
-        evidence,
-      });
+      findings.push(
+        attachElementRef(
+          {
+            schemaVersion: 1,
+            check: "sticky-viewport",
+            rule: "sticky-viewport.share",
+            feature: "AXM_DEVTOOLS_STICKY_VIEWPORT",
+            severity: share > 0.35 ? "error" : "warning",
+            confidence: "confirmed",
+            selector: describeElement(el),
+            message: `Sticky header consumes ${Math.round(share * 100)}% (${Math.round(rect.height)}px / ${viewportHeight}px) of the viewport height.`,
+            evidence,
+          },
+          el,
+        ),
+      );
     }
 
     if (scrollPaddingTopPx + 2 < rect.height) {
-      findings.push({
-        schemaVersion: 1,
-        check: "sticky-viewport",
-        rule: "sticky-viewport.scroll-padding",
-        feature: "AXM_DEVTOOLS_STICKY_VIEWPORT",
-        severity: "warning",
-        confidence: "observed",
-        selector: describeElement(el),
-        summary: `Sticky header is ${Math.round(rect.height)}px tall, exceeding html scroll-padding-top (${Math.round(scrollPaddingTopPx)}px); anchored headings may land under it.`,
-        evidence,
-      });
+      findings.push(
+        attachElementRef(
+          {
+            schemaVersion: 1,
+            check: "sticky-viewport",
+            rule: "sticky-viewport.scroll-padding",
+            feature: "AXM_DEVTOOLS_STICKY_VIEWPORT",
+            severity: "warning",
+            confidence: "observed",
+            selector: describeElement(el),
+            message: `Sticky header is ${Math.round(rect.height)}px tall, exceeding html scroll-padding-top (${Math.round(scrollPaddingTopPx)}px); anchored headings may land under it.`,
+            evidence,
+          },
+          el,
+        ),
+      );
     }
   }
 

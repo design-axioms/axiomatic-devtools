@@ -8,24 +8,20 @@
  *
  * @experimental AXM_DEVTOOLS_SIBLING_COHERENCE
  */
-import { describeElement } from "../engine.ts";
+import {
+  attachElementRef,
+  describeElement,
+  type DevtoolsFinding,
+} from "../types.ts";
 
-export interface SiblingCoherenceFinding {
-  readonly schemaVersion: 1;
-  readonly check: "sibling-coherence";
-  readonly rule: "sibling-coherence.mixed-switcher";
-  readonly feature: "AXM_DEVTOOLS_SIBLING_COHERENCE";
-  readonly severity: "info" | "warning";
-  readonly confidence: "heuristic";
-  readonly selector: string;
-  readonly summary: string;
-  readonly evidence: {
-    readonly totalSiblings: number;
-    readonly rowCount: number;
-    readonly columnCount: number;
-    readonly switcherSelectors: readonly string[];
-  };
+export interface SiblingCoherenceEvidence extends Record<string, unknown> {
+  readonly totalSiblings: number;
+  readonly rowCount: number;
+  readonly columnCount: number;
+  readonly switcherSelectors: readonly string[];
 }
+
+export type SiblingCoherenceFinding = DevtoolsFinding<SiblingCoherenceEvidence>;
 
 /**
  * Scans list/grid containers (`ul`, `ol`, `[data-axm="Grid"]`, `[data-axm="Stack"]`)
@@ -74,22 +70,27 @@ export function checkSiblingCoherence(
       const rowCount = peers.filter((p) => p.arrangement === "row").length;
       const columnCount = peers.length - rowCount;
       if (rowCount > 0 && columnCount > 0) {
-        findings.push({
-          schemaVersion: 1,
-          check: "sibling-coherence",
-          rule: "sibling-coherence.mixed-switcher",
-          feature: "AXM_DEVTOOLS_SIBLING_COHERENCE",
-          severity: "warning",
-          confidence: "heuristic",
-          selector: describeElement(container),
-          summary: `Sibling ${role} Switchers diverged inside ${describeElement(container)}: ${rowCount} in row, ${columnCount} in column.`,
-          evidence: {
-            totalSiblings: peers.length,
-            rowCount,
-            columnCount,
-            switcherSelectors: peers.map((p) => describeElement(p.el)),
-          },
-        });
+        findings.push(
+          attachElementRef(
+            {
+              schemaVersion: 1,
+              check: "sibling-coherence",
+              rule: "sibling-coherence.mixed-switcher",
+              feature: "AXM_DEVTOOLS_SIBLING_COHERENCE",
+              severity: "warning",
+              confidence: "heuristic",
+              selector: describeElement(container),
+              message: `Sibling ${role} Switchers diverged inside ${describeElement(container)}: ${rowCount} in row, ${columnCount} in column.`,
+              evidence: {
+                totalSiblings: peers.length,
+                rowCount,
+                columnCount,
+                switcherSelectors: peers.map((p) => describeElement(p.el)),
+              },
+            },
+            container,
+          ),
+        );
       }
     }
   }

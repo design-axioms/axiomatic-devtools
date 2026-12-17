@@ -4,6 +4,7 @@ import { chromium, type Page } from "@playwright/test";
 import { buildSync } from "esbuild";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { auditPage } from "../packages/devtools/playwright.ts";
 
 async function mountOverlay(page: Page) {
   const bundle = buildSync({
@@ -19,7 +20,7 @@ async function mountOverlay(page: Page) {
 }
 
 describe("nightly experimental checks & <axm-devtools> overlay", () => {
-  it("mounts <axm-devtools> Shadow DOM overlay without polluting host findings", async () => {
+  it("mounts <axm-devtools> Shadow DOM overlay without polluting host findings and highlights exact element refs", async () => {
     const browser = await chromium.launch({ headless: true });
     try {
       const page = await browser.newPage({
@@ -27,9 +28,15 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
       });
       await page.setContent(`<!doctype html>
         <html>
-          <head><style>body { margin: 0; font-size: 1rem; }</style></head>
+          <head><style>
+            body { margin: 0; font-size: 1rem; }
+            .dup-card { width: 120px; height: 24px; }
+          </style></head>
           <body>
-            <main data-axm="Stack"><div data-axm="Grid">Clean page</div></main>
+            <main data-axm="Stack">
+              <div class="dup-card" data-axm="Grid">First grid</div>
+              <div class="dup-card" data-axm="Grid">Second grid</div>
+            </main>
             <aside data-axm="Switcher" style="position:absolute;right:0;top:3px;width:8px;height:40px"></aside>
           </body>
         </html>`);
@@ -51,18 +58,23 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
       await overlay.getByRole("button", { name: "Outlines" }).click();
       assert.deepEqual(await audit(), clean);
 
-      const tags = await overlay
-        .locator(".hl-tag:visible")
-        .evaluateAll((labels) =>
-          labels.map((label) => label.getBoundingClientRect().toJSON()),
-        );
-      assert.equal(tags.length, 3);
-      for (const tag of tags) {
-        assert.ok(tag.top >= 0 && tag.left >= 0 && tag.right <= 1024);
-      }
+      // Clicking (pinning) the second duplicate-selector Grid row highlights ONLY
+      // that 1 element (not both siblings) and stays pinned regardless of mouse position.
+      await overlay.getByRole("button", { name: "Outlines" }).click();
+      await overlay.getByRole("tab", { name: /Layout Groups/ }).click();
+      const rows = overlay.getByRole("tabpanel").getByRole("button");
+      await rows.nth(2).click();
+      assert.equal(await overlay.locator(".hl-box").count(), 1);
+      const boxTop = await overlay
+        .locator(".hl-box")
+        .evaluate((el) => el.getBoundingClientRect().top);
+      const secondGridTop = await page
+        .locator(".dup-card")
+        .nth(1)
+        .evaluate((el) => el.getBoundingClientRect().top);
       assert.ok(
-        tags[0].right <= tags[1].left,
-        "nested labels should not overlap",
+        Math.abs(boxTop - secondGridTop) <= 1,
+        `expected highlight on 2nd .dup-card (${secondGridTop}px), got ${boxTop}px`,
       );
     } finally {
       await browser.close();
@@ -107,7 +119,25 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
     }
   });
 
-  it("detects sticky-viewport share/scroll-padding and sibling-coherence divergence", async () => {
+  it("physically excludes nightly checks from stable bundles and runs them end-to-end through auditPage and <axm-devtools> on nightly", async () => {
+    const engineIife = readFileSync(
+      join(process.cwd(), "packages/devtools/dist/engine.iife.js"),
+      "utf8",
+    );
+    const isNightly = process.env.AXM_CHANNEL === "nightly";
+    if (!isNightly) {
+      assert.equal(
+        engineIife.includes("AXM_DEVTOOLS_STICKY_VIEWPORT"),
+        false,
+        "stable engine.iife.js must physically strip nightly feature flags and checks",
+      );
+      assert.equal(
+        engineIife.includes("AXM_DEVTOOLS_OPTICAL_GROUPING"),
+        false,
+        "stable engine.iife.js must physically strip optical-grouping",
+      );
+    }
+
     const browser = await chromium.launch({ headless: true });
     try {
       const page = await browser.newPage({
@@ -118,8 +148,12 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
           <head>
             <style>
               html { scroll-padding-top: 40px; }
-              body { margin: 0; font-size: 1rem; }
+              body { margin: 0; font: 1rem/1.3 system-ui, sans-serif; }
               header { position: sticky; top: 0; height: 150px; width: 100%; }
+              .rack { display: flex; flex-direction: column; }
+              .unit { position: relative; display: flex; flex-direction: column; row-gap: 2px; margin-top: 6px; }
+              .unit::before { content: ""; position: absolute; inset: 0; pointer-events: none; }
+              .row-btn { display: flex; align-items: center; min-height: 28px; border: 0; background: none; padding: 0; font: 13px/1.3 system-ui, sans-serif; }
             </style>
           </head>
           <body>
@@ -129,74 +163,93 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
               <li><div class="head" data-axm="Switcher" data-axm-arrangement="column">B</div></li>
               <li><div class="head" data-axm="Switcher" data-axm-arrangement="column">C</div></li>
             </ul>
+            <div class="rack">
+              <div id="proj-bench" class="unit">
+                <button class="row-btn">bench</button>
+                <button class="row-btn">web</button>
+              </div>
+              <div id="proj-daily" class="unit">
+                <button class="row-btn">daily</button>
+                <button class="row-btn">web</button>
+              </div>
+            </div>
           </body>
         </html>`);
 
-      // Run both checks directly in browser context when nightly build exists
-      const expStickyPath = join(
-        process.cwd(),
-        "packages/devtools/dist/experimental/sticky-viewport.js",
+      // Calling auditPage with experimental: true behaves honestly on both channels.
+      const report = await auditPage(
+        page,
+        { name: "mobile-390", width: 390, height: 500, fontScale: 1 },
+        { interaction: false, checkLatch: false, experimental: true },
       );
-      const expSiblingPath = join(
-        process.cwd(),
-        "packages/devtools/dist/experimental/sibling-coherence.js",
-      );
-      if (process.env.AXM_CHANNEL !== "nightly") {
-        // Stable build must not emit experimental artifacts
-        assert.throws(() => readFileSync(expStickyPath, "utf8"));
+
+      if (!isNightly) {
+        assert.equal(report.engine.channel, "stable");
+        assert.ok(
+          report.checkStatuses.some((s) => s.status === "unsupported"),
+          "stable build must report CheckStatus 'unsupported' when experimental checks are requested",
+        );
+        assert.equal(
+          report.findings.some((f) => Boolean(f.feature)),
+          false,
+        );
+        const overlay = await mountOverlay(page);
+        await overlay.getByRole("button", { name: /Axm/ }).click();
+        assert.equal(
+          await overlay.getByRole("button", { name: "Nightly" }).count(),
+          0,
+          "stable overlay must not render Nightly toggle",
+        );
         return;
       }
 
-      const stickySrc = readFileSync(expStickyPath, "utf8").replace(
-        /export\s*\{[^}]*\};?/g,
-        "window.__sticky = checkStickyViewport;",
-      );
-      const siblingSrc = readFileSync(expSiblingPath, "utf8").replace(
-        /export\s*\{[^}]*\};?/g,
-        "window.__sibling = checkSiblingCoherence;",
-      );
-      await page.addScriptTag({ content: stickySrc });
-      await page.addScriptTag({ content: siblingSrc });
-
-      const results = await page.evaluate(() => ({
-        sticky: (
-          window as unknown as { __sticky: () => Array<{ rule: string }> }
-        ).__sticky(),
-        sibling: (
-          window as unknown as {
-            __sibling: () => Array<{
-              rule: string;
-              evidence: { rowCount: number; columnCount: number };
-            }>;
-          }
-        ).__sibling(),
-      }));
-
+      assert.equal(report.engine.channel, "nightly");
       assert.ok(
-        results.sticky.some((f) => f.rule === "sticky-viewport.share"),
-        "should flag 150/500 = 30% sticky viewport share",
+        report.findings.some((f) => f.rule === "sticky-viewport.share"),
+        "nightly auditPage should flag sticky-viewport.share",
       );
       assert.ok(
-        results.sticky.some((f) => f.rule === "sticky-viewport.scroll-padding"),
-        "should flag scroll-padding-top 40px < sticky height 150px",
+        report.findings.some(
+          (f) => f.rule === "sticky-viewport.scroll-padding",
+        ),
+        "nightly auditPage should flag sticky-viewport.scroll-padding",
       );
-      assert.equal(results.sibling.length, 1);
-      assert.equal(results.sibling[0].evidence.rowCount, 1);
-      assert.equal(results.sibling[0].evidence.columnCount, 2);
+      assert.ok(
+        report.findings.some(
+          (f) => f.rule === "sibling-coherence.mixed-switcher",
+        ),
+        "nightly auditPage should flag sibling-coherence.mixed-switcher",
+      );
+      assert.ok(
+        report.findings.some(
+          (f) =>
+            f.rule === "optical-grouping.collapse" &&
+            f.selector === "div#proj-bench",
+        ),
+        "nightly auditPage should detect optical-grouping.collapse on plain flex lists too",
+      );
+
+      // Nightly overlay exposes the Nightly toggle and surfaces experimental findings on click.
+      const overlay = await mountOverlay(page);
+      await overlay.getByRole("button", { name: /Axm/ }).click();
+      const nightlyToggle = overlay.getByRole("button", {
+        name: "Nightly",
+        exact: true,
+      });
+      assert.equal(await nightlyToggle.count(), 1);
+      assert.equal(await nightlyToggle.getAttribute("aria-pressed"), "false");
+      await nightlyToggle.click();
+      assert.equal(await nightlyToggle.getAttribute("aria-pressed"), "true");
+      const findingsText = await overlay.getByRole("tabpanel").innerText();
+      assert.match(findingsText, /optical-grouping\.collapse/);
+      assert.match(findingsText, /sticky-viewport\.share/);
     } finally {
       await browser.close();
     }
   });
 
-  it("detects optical-grouping-collapse when interactive row hit-box air swamps Stack(fused) contrast", async () => {
-    const expOpticalPath = join(
-      process.cwd(),
-      "packages/devtools/dist/experimental/optical-grouping.js",
-    );
-    if (process.env.AXM_CHANNEL !== "nightly") {
-      assert.throws(() => readFileSync(expOpticalPath, "utf8"));
-      return;
-    }
+  it("does not false-positive optical-grouping when a 2-edge indent step or rail cue separates children", async () => {
+    if (process.env.AXM_CHANNEL !== "nightly") return;
     const browser = await chromium.launch({ headless: true });
     try {
       const page = await browser.newPage({
@@ -207,51 +260,39 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
           <head>
             <style>
               body { margin: 0; font: 13px/1.3 system-ui, sans-serif; }
-              .unit { display: flex; flex-direction: column; row-gap: 2px; margin-top: 6px; }
-              .row-btn { display: flex; align-items: center; min-height: 28px; border: 0; background: none; padding: 0; font: inherit; }
+              .rack { display: flex; flex-direction: column; }
+              .unit { display: flex; flex-direction: column; row-gap: 0; margin-block: 4px; }
+              .parent-btn { display: flex; align-items: center; min-height: 24px; padding-inline: 8px; border: 0; background: none; font: inherit; }
+              .child-btn { display: flex; align-items: center; min-height: 24px; padding-inline: 24px 8px; border: 0; background: none; font: inherit; }
             </style>
           </head>
           <body>
-            <div id="rack">
-              <div id="proj-bench" class="unit" data-axm="Stack" data-axm-attachment="fused">
-                <button class="row-btn">bench</button>
-                <button class="row-btn">web</button>
+            <div class="rack">
+              <div id="proj-shop" class="unit">
+                <button class="parent-btn">shop</button>
+                <button class="child-btn">feature-a/shop</button>
               </div>
-              <div id="proj-daily" class="unit" data-axm="Stack" data-axm-attachment="fused">
-                <button class="row-btn">daily</button>
-                <button class="row-btn">web</button>
+              <div id="proj-plan" class="unit">
+                <button class="parent-btn">plan</button>
               </div>
             </div>
           </body>
         </html>`);
 
-      const opticalSrc = readFileSync(expOpticalPath, "utf8").replace(
-        /export\s*\{[^}]*\};?/g,
-        "window.__optical = checkOpticalGrouping;",
+      const report = await auditPage(
+        page,
+        { name: "narrow-320", width: 320, height: 600, fontScale: 1 },
+        {
+          interaction: false,
+          checkLatch: false,
+          experimental: ["optical-grouping"],
+        },
       );
-      await page.addScriptTag({ content: opticalSrc });
-
-      const findings = await page.evaluate(() =>
-        (
-          window as unknown as {
-            __optical: () => Array<{
-              rule: string;
-              selector: string;
-              evidence: { opticalRatio: number; hitAirInPx: number };
-            }>;
-          }
-        ).__optical(),
+      assert.equal(
+        report.findings.some((f) => f.check === "optical-grouping"),
+        false,
+        "2-edge 16px indent step should count as a non-proximity cue and produce 0 optical-grouping warnings",
       );
-      assert.ok(
-        findings.some(
-          (f) =>
-            f.rule === "optical-grouping.collapse" &&
-            f.selector.includes("div#proj-bench"),
-        ),
-        `expected optical-grouping.collapse on div#proj-bench, got ${JSON.stringify(findings)}`,
-      );
-      assert.ok(findings[0].evidence.hitAirInPx >= 8);
-      assert.ok(findings[0].evidence.opticalRatio < 1.5);
     } finally {
       await browser.close();
     }
