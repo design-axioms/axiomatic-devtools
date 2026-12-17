@@ -58,11 +58,12 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
       await overlay.getByRole("button", { name: "Outlines" }).click();
       assert.deepEqual(await audit(), clean);
 
-      // Hovering the second duplicate-selector Grid row highlights ONLY that 1 element (not both siblings).
+      // Clicking (pinning) the second duplicate-selector Grid row highlights ONLY
+      // that 1 element (not both siblings) and stays pinned regardless of mouse position.
       await overlay.getByRole("button", { name: "Outlines" }).click();
       await overlay.getByRole("tab", { name: /Layout Groups/ }).click();
       const rows = overlay.getByRole("tabpanel").getByRole("button");
-      await rows.nth(2).focus();
+      await rows.nth(2).click();
       assert.equal(await overlay.locator(".hl-box").count(), 1);
       const boxTop = await overlay
         .locator(".hl-box")
