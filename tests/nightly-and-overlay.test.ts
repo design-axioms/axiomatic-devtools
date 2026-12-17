@@ -151,7 +151,8 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
               body { margin: 0; font: 1rem/1.3 system-ui, sans-serif; }
               header { position: sticky; top: 0; height: 150px; width: 100%; }
               .rack { display: flex; flex-direction: column; }
-              .unit { display: flex; flex-direction: column; row-gap: 2px; margin-top: 6px; }
+              .unit { position: relative; display: flex; flex-direction: column; row-gap: 2px; margin-top: 6px; }
+              .unit::before { content: ""; position: absolute; inset: 0; pointer-events: none; }
               .row-btn { display: flex; align-items: center; min-height: 28px; border: 0; background: none; padding: 0; font: 13px/1.3 system-ui, sans-serif; }
             </style>
           </head>

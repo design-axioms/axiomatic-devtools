@@ -170,10 +170,13 @@ export function checkOverflow(doc: Document): {
     if (seenContainers.has(el)) continue;
     const style = getComputedStyle(el);
     if (!isElementVisible(el, style)) continue;
+    const truncatesWithEllipsis =
+      style.textOverflow === "ellipsis" &&
+      (style.overflowX === "hidden" || style.overflowX === "clip");
     if (
       style.overflowX === "auto" ||
       style.overflowX === "scroll" ||
-      style.textOverflow === "ellipsis" ||
+      truncatesWithEllipsis ||
       el.getAttribute("data-axm")?.toLowerCase() === "shelf" ||
       el.tagName === "PRE" ||
       el.tagName === "CODE" ||

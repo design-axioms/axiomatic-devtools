@@ -120,6 +120,48 @@ function inkBounds(
   return { top, bottom, left };
 }
 
+function isPaintedColor(value: string): boolean {
+  const normalized = value.trim().toLowerCase();
+  if (!normalized || normalized === "transparent") return false;
+  const rgba = normalized.match(
+    /^rgba?\(\s*[\d.]+\s*[,\s]\s*[\d.]+\s*[,\s]\s*[\d.]+(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/,
+  );
+  if (rgba && rgba[1] !== undefined) {
+    const alpha = rgba[1].endsWith("%")
+      ? Number.parseFloat(rgba[1]) / 100
+      : Number.parseFloat(rgba[1]);
+    return alpha > 0;
+  }
+  return true;
+}
+
+function hasPaintedRailPseudo(el: Element): boolean {
+  const before = getComputedStyle(el, "::before");
+  if (
+    before.content === "none" ||
+    before.content === "" ||
+    before.display === "none" ||
+    before.visibility === "hidden" ||
+    Number.parseFloat(before.opacity) === 0
+  ) {
+    return false;
+  }
+  const width = Number.parseFloat(before.width) || 0;
+  const height = Number.parseFloat(before.height) || 0;
+  if (width < 1 || height < 12) return false;
+  const hasBg =
+    isPaintedColor(before.backgroundColor) ||
+    (before.backgroundImage !== "none" && before.backgroundImage !== "");
+  const hasBorder =
+    ((Number.parseFloat(before.borderInlineStartWidth) || 0) >= 1 &&
+      before.borderInlineStartStyle !== "none" &&
+      isPaintedColor(before.borderInlineStartColor)) ||
+    ((Number.parseFloat(before.borderTopWidth) || 0) >= 1 &&
+      before.borderTopStyle !== "none" &&
+      isPaintedColor(before.borderTopColor));
+  return hasBg || hasBorder;
+}
+
 function hasNonProximityCue(
   el: Element,
   firstInkLeft: number,
@@ -139,23 +181,16 @@ function hasNonProximityCue(
   const s = getComputedStyle(el);
   if (
     ((Number.parseFloat(s.borderInlineStartWidth) || 0) >= 1 &&
-      s.borderInlineStartStyle !== "none") ||
+      s.borderInlineStartStyle !== "none" &&
+      isPaintedColor(s.borderInlineStartColor)) ||
     ((Number.parseFloat(s.borderTopWidth) || 0) >= 1 &&
-      s.borderTopStyle !== "none")
+      s.borderTopStyle !== "none" &&
+      isPaintedColor(s.borderTopColor))
   ) {
     return true;
   }
   // Check for a painted `::before` guide rail (e.g. dense-tree recipe).
-  const before = getComputedStyle(el, "::before");
-  if (
-    before.content !== "none" &&
-    before.content !== "" &&
-    (Number.parseFloat(before.width) || 0) >= 1 &&
-    (Number.parseFloat(before.height) || 0) >= 12
-  ) {
-    return true;
-  }
-  return false;
+  return hasPaintedRailPseudo(el);
 }
 
 /**

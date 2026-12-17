@@ -16,6 +16,7 @@ describe("@design-axioms/devtools v0 engine", () => {
               .wide-offender { width: 520px; height: 20px; }
               .tight-box { width: 100px; overflow: hidden; white-space: nowrap; }
               .ellipsized { width: 100px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+              .visible-ellipsis { width: 100px; overflow: visible; white-space: nowrap; text-overflow: ellipsis; }
               .outer { display: flex; flex-direction: column; row-gap: 8px; }
               .inner { display: flex; flex-direction: column; row-gap: 24px; }
             </style>
@@ -24,6 +25,7 @@ describe("@design-axioms/devtools v0 engine", () => {
             <div id="offender" class="wide-offender">overflows 390px</div>
             <div id="clipped" class="tight-box">This unbreakable text spills past 100px</div>
             <div id="truncated" class="ellipsized">Intentional ellipsis truncation should not warn</div>
+            <div id="unclipped-ellipsis" class="visible-ellipsis"><span>Spills out even though text-overflow is ellipsis</span></div>
             <div id="outer-stack" class="outer" data-axm="Stack">
               <div id="inner-stack" class="inner" data-axm="Stack">
                 <span>Item A</span>
@@ -61,7 +63,15 @@ describe("@design-axioms/devtools v0 engine", () => {
             f.check === "overflow-container" && f.selector === "div#truncated",
         ),
         false,
-        "should not warn on intentional text-overflow: ellipsis",
+        "should not warn on intentional text-overflow: ellipsis with clipping overflow",
+      );
+      assert.ok(
+        report.findings.some(
+          (f) =>
+            f.check === "overflow-container" &&
+            f.selector === "div#unclipped-ellipsis",
+        ),
+        "should still warn when text-overflow: ellipsis is paired with overflow-x: visible",
       );
       assert.ok(
         report.findings.some((f) => f.check === "zoom-readiness"),
