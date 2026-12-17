@@ -2,84 +2,91 @@
  * Pure browser-injectable audit engine for `@design-axioms/devtools`.
  *
  * Runs read-only DOM/computed-style checks inside any live document (Playwright
- * or future in-browser `<axm-devtools>` overlay):
+ * runner, CLI, or live `<axm-devtools>` Shadow DOM overlay):
  *   1. Document + container-level horizontal overflow attribution
- *   2. Zoom readiness (`px` root/body fonts, `rem` stylesheet usage)
- *   3. Spacing Algebra gap provenance (`inner >= outer` inversions + live
- *      Axiomatic Layout group telemetry: `Switcher`, `Grid`, `Stack`, `Lead`, `Cluster`)
- *   4. Runtime state snapshot for path-independence latch comparison
+ *   2. Zoom readiness (`px` vs `rem` font declarations)
+ *   3. Spacing Algebra gap provenance (`inner > outer` without enclosure) + live
+ *      Axiomatic Layout group telemetry (`Stack`, `Shelf`, `Cluster`, `Switcher`,
+ *      `Grid`, `PairList`, `Shell`, `InlineSwitcher`)
+ *   4. Nightly experimental checks (physically absent from `stable` builds;
+ *      compiled in only on `nightly` and activated explicitly via `options.experimental`)
  */
+import {
+  attachElementRef,
+  describeElement,
+  isElementVisible,
+  type CheckStatus,
+  type DevtoolsFinding,
+  type EngineAuditOptions,
+  type EngineAuditResult,
+  type ExperimentalCheckId,
+  type InPageCheck,
+  type LayoutGroupSnapshot,
+  type ZoomReadinessReport,
+} from "./types.ts";
+import { checkStickyViewport } from "./experimental/sticky-viewport.ts";
+import { checkSiblingCoherence } from "./experimental/sibling-coherence.ts";
+import { checkOpticalGrouping } from "./experimental/optical-grouping.ts";
 
-export type Severity = "error" | "warning" | "info";
-
-export interface DevtoolsFinding {
-  readonly check:
-    | "overflow-document"
-    | "overflow-container"
-    | "zoom-readiness"
-    | "gap-inversion"
-    | "layout-latch"
-    | "resize-observer-loop"
-    | "interaction";
-  readonly severity: Severity;
-  readonly selector: string;
-  readonly message: string;
-  readonly details?: Record<string, unknown>;
+declare global {
+  var __AXM_CHANNEL__: "stable" | "nightly" | undefined;
+  var __AXM_FEATURE_AXM_DEVTOOLS_STICKY_VIEWPORT: boolean | undefined;
+  var __AXM_FEATURE_AXM_DEVTOOLS_SIBLING_COHERENCE: boolean | undefined;
+  var __AXM_FEATURE_AXM_DEVTOOLS_OPTICAL_GROUPING: boolean | undefined;
 }
 
-export interface LayoutGroupSnapshot {
-  readonly selector: string;
-  readonly kind: string;
-  /** Number of enclosing `[data-axm]` ancestors (0 = top-level group). */
-  readonly depth: number;
-  readonly attachment: string | null;
-  readonly framing: string | null;
-  readonly arrangement: string | null;
-  readonly columns: string | null;
-  readonly rowGapPx: number;
-  readonly columnGapPx: number;
-  readonly memberCount: number;
+export {
+  describeElement,
+  isElementVisible,
+  type CheckId,
+  type CheckStatus,
+  type CheckStatusKind,
+  type Confidence,
+  type DevtoolsFinding,
+  type EngineAuditOptions,
+  type EngineAuditResult,
+  type ExperimentalCheckId,
+  type InPageCheck,
+  type LayoutGroupSnapshot,
+  type Severity,
+  type StableCheckId,
+  type ZoomReadinessReport,
+} from "./types.ts";
+
+/** Returns the compile-time build channel (`"stable"` or `"nightly"`). */
+export function buildChannel(): "stable" | "nightly" {
+  return globalThis.__AXM_CHANNEL__ === "nightly" ? "nightly" : "stable";
 }
 
-export interface ZoomReadinessReport {
-  readonly htmlFontSizePx: number;
-  readonly bodyFontSizePx: number;
-  readonly remRuleCount: number;
-  readonly pxFontRuleCount: number;
-  readonly scalable: boolean;
-}
-
-export interface EngineAuditResult {
-  readonly url: string;
-  readonly viewport: { readonly width: number; readonly height: number };
-  readonly documentOverflowPx: number;
-  readonly zoomReadiness: ZoomReadinessReport;
-  readonly layoutGroups: readonly LayoutGroupSnapshot[];
-  readonly findings: readonly DevtoolsFinding[];
-}
-
-/** Builds a concise, human-readable CSS selector for an element. */
-export function describeElement(el: Element): string {
-  const tag = el.tagName.toLowerCase();
-  if (el.id) return `${tag}#${el.id}`;
-  const classes = Array.from(el.classList)
-    .filter((c) => !c.startsWith("s-") && !c.startsWith("svelte-"))
-    .slice(0, 2);
-  const axm = el.getAttribute("data-axm");
-  const base = classes.length > 0 ? `${tag}.${classes.join(".")}` : tag;
-  return axm ? `${base}[data-axm="${axm}"]` : base;
-}
-
-function isElementVisible(el: Element, style: CSSStyleDeclaration): boolean {
-  if (el.tagName === "AXM-DEVTOOLS") return false;
-  if (style.display === "none" || style.visibility === "hidden") return false;
-  if (el.hasAttribute("hidden") || el.hasAttribute("data-axm-mechanical")) {
-    return false;
+/**
+ * Returns the experimental in-page checks compiled into this build.
+ * On `stable` builds, `esbuild` replaces every `__AXM_FEATURE_*` flag with
+ * `false` and tree-shakes the experimental modules completely out of the bundle.
+ */
+export function availableExperimentalChecks(): readonly InPageCheck[] {
+  const checks: InPageCheck[] = [];
+  if (globalThis.__AXM_FEATURE_AXM_DEVTOOLS_STICKY_VIEWPORT) {
+    checks.push({
+      id: "sticky-viewport",
+      feature: "AXM_DEVTOOLS_STICKY_VIEWPORT",
+      run: (doc) => checkStickyViewport(doc),
+    });
   }
-  const closedDetails = el.closest("details:not([open])");
-  if (closedDetails && el.closest("summary") === null) return false;
-  const rect = el.getBoundingClientRect();
-  return rect.width > 0 || rect.height > 0;
+  if (globalThis.__AXM_FEATURE_AXM_DEVTOOLS_SIBLING_COHERENCE) {
+    checks.push({
+      id: "sibling-coherence",
+      feature: "AXM_DEVTOOLS_SIBLING_COHERENCE",
+      run: (doc) => checkSiblingCoherence(doc),
+    });
+  }
+  if (globalThis.__AXM_FEATURE_AXM_DEVTOOLS_OPTICAL_GROUPING) {
+    checks.push({
+      id: "optical-grouping",
+      feature: "AXM_DEVTOOLS_OPTICAL_GROUPING",
+      run: (doc) => checkOpticalGrouping(doc),
+    });
+  }
+  return checks;
 }
 
 /** Check 1: Document + container-level horizontal overflow attribution. */
@@ -93,7 +100,6 @@ export function checkOverflow(doc: Document): {
   const viewportRight = docEl.clientWidth;
 
   if (docOverflow > 1) {
-    // Find the outermost visible offender(s) extending past the viewport edge.
     const offenders: Array<{
       el: Element;
       right: number;
@@ -107,7 +113,6 @@ export function checkOverflow(doc: Document): {
         offenders.push({ el, right: rect.right, style });
       }
     }
-    // Keep outermost offenders (not descendants of an already-listed offender with >= right)
     const outermost = offenders.filter(
       (cand) =>
         !offenders.some(
@@ -118,28 +123,44 @@ export function checkOverflow(doc: Document): {
         ),
     );
     for (const o of outermost.slice(0, 5)) {
-      findings.push({
-        check: "overflow-document",
-        severity: "error",
-        selector: describeElement(o.el),
-        message: `Extends ${Math.round(o.right - viewportRight)}px past the ${viewportRight}px viewport (document scrollWidth=${docEl.scrollWidth}px).`,
-        details: {
-          overflowPx: Math.round(o.right - viewportRight),
-          documentOverflowPx: docOverflow,
-          display: o.style.display,
-          flexWrap: o.style.flexWrap,
-          whiteSpace: o.style.whiteSpace,
-        },
-      });
+      findings.push(
+        attachElementRef(
+          {
+            schemaVersion: 1,
+            check: "overflow-document",
+            rule: "overflow.document",
+            severity: "error",
+            confidence: "confirmed",
+            selector: describeElement(o.el),
+            message: `Extends ${Math.round(o.right - viewportRight)}px past the ${viewportRight}px viewport (document scrollWidth=${docEl.scrollWidth}px).`,
+            evidence: {
+              overflowPx: Math.round(o.right - viewportRight),
+              documentOverflowPx: docOverflow,
+              display: o.style.display,
+              flexWrap: o.style.flexWrap,
+              whiteSpace: o.style.whiteSpace,
+            },
+          },
+          o.el,
+        ),
+      );
     }
     if (outermost.length === 0) {
-      findings.push({
-        check: "overflow-document",
-        severity: "error",
-        selector: "html",
-        message: `Document overflows viewport horizontally by ${docOverflow}px.`,
-        details: { documentOverflowPx: docOverflow },
-      });
+      findings.push(
+        attachElementRef(
+          {
+            schemaVersion: 1,
+            check: "overflow-document",
+            rule: "overflow.document",
+            severity: "error",
+            confidence: "confirmed",
+            selector: "html",
+            message: `Document overflows viewport horizontally by ${docOverflow}px.`,
+            evidence: { documentOverflowPx: docOverflow },
+          },
+          docEl,
+        ),
+      );
     }
   }
 
@@ -149,10 +170,10 @@ export function checkOverflow(doc: Document): {
     if (seenContainers.has(el)) continue;
     const style = getComputedStyle(el);
     if (!isElementVisible(el, style)) continue;
-    // Intentional horizontal scrollers (e.g., Shelf, code blocks) are exempt.
     if (
       style.overflowX === "auto" ||
       style.overflowX === "scroll" ||
+      style.textOverflow === "ellipsis" ||
       el.getAttribute("data-axm")?.toLowerCase() === "shelf" ||
       el.tagName === "PRE" ||
       el.tagName === "CODE" ||
@@ -162,14 +183,10 @@ export function checkOverflow(doc: Document): {
     }
     const spill = el.scrollWidth - el.clientWidth;
     if (spill > 2 && el.clientWidth > 20) {
-      // Only report leaf-most spilling containers (skip ancestors whose child already spills)
       const childSpills = Array.from(el.children).some(
         (c) => c.scrollWidth - c.clientWidth > 2 && c.clientWidth > 20,
       );
       if (childSpills) continue;
-      // Ignore `overflow-x: visible` containers whose overflow is caused solely
-      // by an intentionally positioned (`absolute`/`fixed`) adornment that still
-      // fits inside the viewport (e.g., an external resize handle `#grip`).
       if (style.overflowX === "visible") {
         const elRect = el.getBoundingClientRect();
         const inFlowSpills = Array.from(el.children).some((c) => {
@@ -182,18 +199,26 @@ export function checkOverflow(doc: Document): {
         if (!inFlowSpills) continue;
       }
       seenContainers.add(el);
-      findings.push({
-        check: "overflow-container",
-        severity: "warning",
-        selector: describeElement(el),
-        message: `Container overflows internally by ${Math.round(spill)}px (scrollWidth=${el.scrollWidth}px > clientWidth=${el.clientWidth}px, overflow-x: ${style.overflowX}).`,
-        details: {
-          spillPx: Math.round(spill),
-          scrollWidth: el.scrollWidth,
-          clientWidth: el.clientWidth,
-          overflowX: style.overflowX,
-        },
-      });
+      findings.push(
+        attachElementRef(
+          {
+            schemaVersion: 1,
+            check: "overflow-container",
+            rule: "overflow.container",
+            severity: "warning",
+            confidence: "observed",
+            selector: describeElement(el),
+            message: `Container overflows internally by ${Math.round(spill)}px (scrollWidth=${el.scrollWidth}px > clientWidth=${el.clientWidth}px, overflow-x: ${style.overflowX}).`,
+            evidence: {
+              spillPx: Math.round(spill),
+              scrollWidth: el.scrollWidth,
+              clientWidth: el.clientWidth,
+              overflowX: style.overflowX,
+            },
+          },
+          el,
+        ),
+      );
     }
   }
 
@@ -238,31 +263,47 @@ export function checkZoomReadiness(doc: Document): {
 
   const scalable = remRuleCount > 0 || pxFontRuleCount === 0;
   if (!scalable) {
-    findings.push({
-      check: "zoom-readiness",
-      severity: "error",
-      selector: "html",
-      message: `Stylesheets declare ${pxFontRuleCount} fixed px font-size rules and 0 rem lengths; root font-size preferences will not scale typography.`,
-      details: {
-        htmlFontSizePx,
-        bodyFontSizePx,
-        remRuleCount,
-        pxFontRuleCount,
-      },
-    });
+    findings.push(
+      attachElementRef(
+        {
+          schemaVersion: 1,
+          check: "zoom-readiness",
+          rule: "zoom-readiness.px-only",
+          severity: "error",
+          confidence: "confirmed",
+          selector: "html",
+          message: `Stylesheets declare ${pxFontRuleCount} fixed px font-size rules and 0 rem lengths; root font-size preferences will not scale typography.`,
+          evidence: {
+            htmlFontSizePx,
+            bodyFontSizePx,
+            remRuleCount,
+            pxFontRuleCount,
+          },
+        },
+        doc.documentElement,
+      ),
+    );
   } else if (pxFontRuleCount > remRuleCount * 2 && pxFontRuleCount >= 10) {
-    findings.push({
-      check: "zoom-readiness",
-      severity: "warning",
-      selector: "html",
-      message: `Found ${pxFontRuleCount} fixed px font-size declarations vs. ${remRuleCount} rem rules; some text may ignore root font-size scaling.`,
-      details: {
-        htmlFontSizePx,
-        bodyFontSizePx,
-        remRuleCount,
-        pxFontRuleCount,
-      },
-    });
+    findings.push(
+      attachElementRef(
+        {
+          schemaVersion: 1,
+          check: "zoom-readiness",
+          rule: "zoom-readiness.px-heavy",
+          severity: "warning",
+          confidence: "observed",
+          selector: "html",
+          message: `Found ${pxFontRuleCount} fixed px font-size declarations vs. ${remRuleCount} rem rules; some text may ignore root font-size scaling.`,
+          evidence: {
+            htmlFontSizePx,
+            bodyFontSizePx,
+            remRuleCount,
+            pxFontRuleCount,
+          },
+        },
+        doc.documentElement,
+      ),
+    );
   }
 
   return {
@@ -277,7 +318,7 @@ export function checkZoomReadiness(doc: Document): {
   };
 }
 
-/** Check 3: Live Axiomatic Layout telemetry + Spacing Algebra gap provenance (`inner >= outer`). */
+/** Check 3: Live Axiomatic Layout telemetry + Spacing Algebra gap provenance (`inner > outer`). */
 export function checkLayoutAndGaps(doc: Document): {
   layoutGroups: LayoutGroupSnapshot[];
   findings: DevtoolsFinding[];
@@ -302,30 +343,34 @@ export function checkLayoutAndGaps(doc: Document): {
       if (anc.hasAttribute("data-axm")) depth++;
     }
 
-    layoutGroups.push({
-      selector: describeElement(el),
-      kind,
-      depth,
-      attachment: el.getAttribute("data-axm-attachment"),
-      framing: el.getAttribute("data-axm-framing"),
-      arrangement: el.getAttribute("data-axm-arrangement"),
-      columns: el.getAttribute("data-axm-columns"),
-      rowGapPx,
-      columnGapPx,
-      memberCount,
-    });
+    layoutGroups.push(
+      attachElementRef(
+        {
+          selector: describeElement(el),
+          kind,
+          depth,
+          attachment: el.getAttribute("data-axm-attachment"),
+          framing: el.getAttribute("data-axm-framing"),
+          arrangement: el.getAttribute("data-axm-arrangement"),
+          columns: el.getAttribute("data-axm-columns"),
+          pairsLayout: el.getAttribute("data-axm-pairs-layout"),
+          rowGapPx,
+          columnGapPx,
+          memberCount,
+        },
+        el,
+      ),
+    );
 
-    // Check open vertical nesting (`inner rowGap > outer rowGap` without an
-    // intervening `[data-axm-enclosure]` that absorbs grouping pressure).
     const isBlockAxis =
       kind.toLowerCase() === "stack" ||
       (kind.toLowerCase() === "switcher" &&
         el.getAttribute("data-axm-arrangement") !== "row") ||
-      kind.toLowerCase() === "grid";
+      kind.toLowerCase() === "grid" ||
+      kind.toLowerCase() === "pairlist";
 
     if (!isBlockAxis || memberCount < 2 || rowGapPx <= 0) continue;
 
-    // Walk up to find the nearest enclosing block-axis Axiomatic group before any enclosure.
     let parent: Element | null = el.parentElement;
     let crossedEnclosure = el.hasAttribute("data-axm-enclosure");
     while (parent && !crossedEnclosure) {
@@ -339,7 +384,8 @@ export function checkLayoutAndGaps(doc: Document): {
           pKind === "stack" ||
           (pKind === "switcher" &&
             parent.getAttribute("data-axm-arrangement") !== "row") ||
-          pKind === "grid";
+          pKind === "grid" ||
+          pKind === "pairlist";
         if (pBlock) {
           const pStyle = getComputedStyle(parent);
           const pRowGap = Number.parseFloat(pStyle.rowGap) || 0;
@@ -349,18 +395,26 @@ export function checkLayoutAndGaps(doc: Document): {
               !c.hasAttribute("hidden"),
           ).length;
           if (pMembers >= 2 && pRowGap > 0 && rowGapPx > pRowGap + 0.5) {
-            findings.push({
-              check: "gap-inversion",
-              severity: "warning",
-              selector: describeElement(el),
-              message: `Open inner block gap (${rowGapPx}px) exceeds enclosing ${describeElement(parent)} gap (${pRowGap}px) without an enclosure boundary.`,
-              details: {
-                innerSelector: describeElement(el),
-                outerSelector: describeElement(parent),
-                innerRowGapPx: rowGapPx,
-                outerRowGapPx: pRowGap,
-              },
-            });
+            findings.push(
+              attachElementRef(
+                {
+                  schemaVersion: 1,
+                  check: "gap-inversion",
+                  rule: "spacing-algebra.gap-inversion",
+                  severity: "warning",
+                  confidence: "observed",
+                  selector: describeElement(el),
+                  message: `Open inner block gap (${rowGapPx}px) exceeds enclosing ${describeElement(parent)} gap (${pRowGap}px) without an enclosure boundary.`,
+                  evidence: {
+                    innerSelector: describeElement(el),
+                    outerSelector: describeElement(parent),
+                    innerRowGapPx: rowGapPx,
+                    outerRowGapPx: pRowGap,
+                  },
+                },
+                el,
+              ),
+            );
           }
           break;
         }
@@ -372,13 +426,88 @@ export function checkLayoutAndGaps(doc: Document): {
   return { layoutGroups, findings };
 }
 
-/** Runs all synchronous in-page v0 checks and returns a structured result. */
-export function runEngineAudit(doc: Document = document): EngineAuditResult {
+function matchesRequestedExperimental(
+  check: InPageCheck,
+  requested: true | readonly string[],
+): boolean {
+  if (requested === true) return true;
+  return requested.some(
+    (name) => name === check.id || (check.feature && name === check.feature),
+  );
+}
+
+/** Runs all synchronous in-page checks (plus explicitly requested nightly checks on nightly builds). */
+export function runEngineAudit(
+  doc: Document = document,
+  options: EngineAuditOptions = {},
+): EngineAuditResult {
+  const channel = buildChannel();
   const overflow = checkOverflow(doc);
   const zoom = checkZoomReadiness(doc);
   const layout = checkLayoutAndGaps(doc);
 
+  const findings: DevtoolsFinding[] = [
+    ...overflow.findings,
+    ...zoom.findings,
+    ...layout.findings,
+  ];
+  const checkStatuses: CheckStatus[] = [
+    { check: "overflow-document", status: "complete" },
+    { check: "overflow-container", status: "complete" },
+    { check: "zoom-readiness", status: "complete" },
+    { check: "gap-inversion", status: "complete" },
+  ];
+
+  const expRequested = options.experimental;
+  const available = availableExperimentalChecks();
+  if (expRequested) {
+    if (available.length === 0) {
+      const requestedList = Array.isArray(expRequested)
+        ? expRequested
+        : (["experimental"] as const);
+      for (const name of requestedList) {
+        checkStatuses.push({
+          check: name,
+          status: "unsupported",
+          reason: `Experimental checks are physically absent from ${channel} builds; install @design-axioms/devtools@nightly to run them.`,
+        });
+      }
+    } else {
+      const matchedNames = new Set<string>();
+      for (const check of available) {
+        if (!matchesRequestedExperimental(check, expRequested)) {
+          checkStatuses.push({
+            check: check.id,
+            feature: check.feature,
+            status: "skipped",
+          });
+          continue;
+        }
+        matchedNames.add(check.id);
+        if (check.feature) matchedNames.add(check.feature);
+        findings.push(...check.run(doc));
+        checkStatuses.push({
+          check: check.id,
+          feature: check.feature,
+          status: "complete",
+        });
+      }
+      if (Array.isArray(expRequested)) {
+        for (const name of expRequested) {
+          if (!matchedNames.has(name)) {
+            checkStatuses.push({
+              check: name as ExperimentalCheckId,
+              status: "unsupported",
+              reason: `Unknown or uncompiled experimental check "${name}".`,
+            });
+          }
+        }
+      }
+    }
+  }
+
   return {
+    channel,
     url: doc.location?.href ?? "",
     viewport: {
       width: doc.documentElement.clientWidth,
@@ -387,6 +516,7 @@ export function runEngineAudit(doc: Document = document): EngineAuditResult {
     documentOverflowPx: overflow.documentOverflowPx,
     zoomReadiness: zoom.report,
     layoutGroups: layout.layoutGroups,
-    findings: [...overflow.findings, ...zoom.findings, ...layout.findings],
+    findings,
+    checkStatuses,
   };
 }

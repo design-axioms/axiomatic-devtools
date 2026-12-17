@@ -64,6 +64,7 @@ execFileSync(
     "overlay.ts",
     "--bundle",
     "--splitting",
+    "--minify-syntax",
     "--format=esm",
     "--platform=neutral",
     "--main-fields=module,main",
@@ -85,6 +86,7 @@ execFileSync(
   [
     "cli.ts",
     "--bundle",
+    "--minify-syntax",
     "--format=esm",
     "--platform=node",
     "--external:@design-axioms/interaction",
@@ -105,6 +107,7 @@ execFileSync(
   [
     "engine.ts",
     "--bundle",
+    "--minify-syntax",
     "--format=iife",
     "--global-name=__axmDevtools",
     "--platform=browser",

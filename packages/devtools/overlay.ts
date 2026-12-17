@@ -6,7 +6,11 @@
  * Renders interactive bounding-box highlights for Findings and live `[data-axm]`
  * Layout Groups entirely inside its own Shadow DOM viewport layer.
  */
-import { runEngineAudit, type EngineAuditResult } from "./engine.ts";
+import {
+  availableExperimentalChecks,
+  runEngineAudit,
+  type EngineAuditResult,
+} from "./engine.ts";
 
 const TAG = "axm-devtools";
 
@@ -20,6 +24,7 @@ type ActiveTab = "findings" | "groups";
 interface HighlightTarget {
   readonly index: number;
   readonly selector: string;
+  readonly element?: Element;
   readonly label: string;
   readonly tone: "error" | "warning" | "info" | "group";
 }
@@ -202,6 +207,7 @@ const STYLES = `
 export class AxiomaticDevtoolsElement extends BaseElement {
   #tab: ActiveTab = "findings";
   #showAllGroups = false;
+  #includeExperimental = false;
   #pinned: HighlightTarget | null = null;
   #preview: HighlightTarget | null = null;
   #lastResult: EngineAuditResult | null = null;
@@ -278,7 +284,12 @@ export class AxiomaticDevtoolsElement extends BaseElement {
         childList: true,
         subtree: true,
         attributes: true,
-        attributeFilter: ["data-axm-arrangement", "data-axm-columns", "hidden"],
+        attributeFilter: [
+          "data-axm-arrangement",
+          "data-axm-columns",
+          "data-axm-pairs-layout",
+          "hidden",
+        ],
       });
     }
     this.refresh();
@@ -300,6 +311,10 @@ export class AxiomaticDevtoolsElement extends BaseElement {
 
   #setup(): void {
     const root = this.attachShadow({ mode: "open" });
+    const hasNightly = availableExperimentalChecks().length > 0;
+    const nightlyBtn = hasNightly
+      ? `<button type="button" data-action="toggle-experimental" aria-pressed="false" title="Toggle nightly experimental checks">Nightly</button>`
+      : "";
     root.innerHTML = `
       <style>${STYLES}</style>
       <div class="hl-layer" aria-hidden="true"></div>
@@ -309,6 +324,7 @@ export class AxiomaticDevtoolsElement extends BaseElement {
       <section id="panel" class="panel" aria-label="Axiomatic DevTools" hidden>
         <div class="head">
           <strong>Axiomatic DevTools</strong>
+          ${nightlyBtn}
           <button type="button" data-action="overlay-groups" aria-pressed="false" title="Outline all [data-axm] groups">
             <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M6 2H2v4m8-4h4v4M2 10v4h4m8-4v4h-4"/></svg>Outlines
           </button>
@@ -330,6 +346,19 @@ export class AxiomaticDevtoolsElement extends BaseElement {
 
     this.#get(".trigger").onclick = () => this.#toggle();
     this.#get('[data-action="refresh"]').onclick = () => this.refresh();
+    const expToggle = root.querySelector<HTMLElement>(
+      '[data-action="toggle-experimental"]',
+    );
+    if (expToggle) {
+      expToggle.onclick = () => {
+        this.#includeExperimental = !this.#includeExperimental;
+        expToggle.setAttribute(
+          "aria-pressed",
+          String(this.#includeExperimental),
+        );
+        this.refresh();
+      };
+    }
     const outlines = this.#get('[data-action="overlay-groups"]');
     outlines.onclick = () => {
       this.#showAllGroups = !this.#showAllGroups;
@@ -371,7 +400,9 @@ export class AxiomaticDevtoolsElement extends BaseElement {
 
   /** Re-runs `runEngineAudit(document)` and updates the Shadow DOM drawer + highlights. */
   refresh(): EngineAuditResult {
-    this.#lastResult = runEngineAudit(this.ownerDocument);
+    this.#lastResult = runEngineAudit(this.ownerDocument, {
+      experimental: this.#includeExperimental,
+    });
     const pin = this.#pinned;
     if (pin) {
       const rows =
@@ -388,11 +419,18 @@ export class AxiomaticDevtoolsElement extends BaseElement {
     return this.#lastResult;
   }
 
+  #resolveTargetElements(target: HighlightTarget): Element[] {
+    if (target.element && target.element.isConnected) {
+      return [target.element];
+    }
+    return querySafe(this.ownerDocument, target.selector).slice(0, 6);
+  }
+
   #collectHighlightBoxes(): HighlightBox[] {
     const boxes: HighlightBox[] = [];
     const doc = this.ownerDocument;
     const active = this.#preview ?? this.#pinned;
-    const matches = active ? querySafe(doc, active.selector).slice(0, 6) : [];
+    const matches = active ? this.#resolveTargetElements(active) : [];
     if (active) {
       for (const el of matches) {
         boxes.push({
@@ -411,7 +449,8 @@ export class AxiomaticDevtoolsElement extends BaseElement {
         const columns = el.getAttribute("data-axm-columns");
         const mode = columns
           ? `${columns} col`
-          : el.getAttribute("data-axm-arrangement");
+          : (el.getAttribute("data-axm-pairs-layout") ??
+            el.getAttribute("data-axm-arrangement"));
         boxes.push({
           rect: el.getBoundingClientRect(),
           label: [el.getAttribute("data-axm"), mode]
@@ -520,17 +559,21 @@ export class AxiomaticDevtoolsElement extends BaseElement {
     const list = this.ownerDocument.createElement("ul");
     if (this.#tab === "findings") {
       r.findings.forEach((f, i) => {
-        const target = {
+        const target: HighlightTarget = {
           index: i,
           selector: f.selector,
+          element: f.element,
           label: `${f.check} · ${f.selector}`,
           tone: f.severity,
         };
+        const badge = f.feature
+          ? `<span class="mono detail">${escapeHtml(f.rule)} · nightly</span>`
+          : `<span class="mono detail">${escapeHtml(f.check)}</span>`;
         list.append(
           this.#row(
             target,
             `
-          <span class="line"><span class="severity ${f.severity}">${f.severity}</span><span class="mono detail">${f.check}</span></span>
+          <span class="line"><span class="severity ${f.severity}">${f.severity}</span>${badge}</span>
           <code>${escapeHtml(f.selector)}</code>
           <span class="detail">${escapeHtml(f.message)}</span>`,
           ),
@@ -538,13 +581,22 @@ export class AxiomaticDevtoolsElement extends BaseElement {
       });
     } else {
       r.layoutGroups.forEach((g, i) => {
-        const mode = g.columns !== null ? `${g.columns} col` : g.arrangement;
+        const mode =
+          g.columns !== null
+            ? `${g.columns} col`
+            : (g.pairsLayout ?? g.arrangement);
         const state = [mode, g.attachment].filter(Boolean).join(" · ");
         const gap = `${g.rowGapPx}px × ${g.columnGapPx}px`;
         const label = [g.kind, mode, gap].filter(Boolean).join(" · ");
         list.append(
           this.#row(
-            { index: i, selector: g.selector, label, tone: "group" },
+            {
+              index: i,
+              selector: g.selector,
+              element: g.element,
+              label,
+              tone: "group",
+            },
             `
           <span class="line">
             <span class="kind">${escapeHtml(g.kind)}</span><span class="mono detail">${escapeHtml(state)}</span>
@@ -602,7 +654,7 @@ export class AxiomaticDevtoolsElement extends BaseElement {
       this.#pinned = pin ? target : null;
       button.setAttribute("aria-pressed", String(pin));
       if (pin) {
-        const match = querySafe(this.ownerDocument, target.selector)[0];
+        const match = this.#resolveTargetElements(target)[0];
         const reduceMotion = this.ownerDocument.defaultView?.matchMedia(
           "(prefers-reduced-motion: reduce)",
         ).matches;

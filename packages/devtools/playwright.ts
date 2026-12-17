@@ -1,12 +1,14 @@
 /**
  * Playwright runner for `@design-axioms/devtools`.
  *
- * Orchestrates the 5 v0 checks across a live Playwright `Page`:
+ * Orchestrates the stable audit checks (plus opt-in nightly experimental checks
+ * on nightly builds) across a live Playwright `Page`:
  *   1. Document + container-level horizontal overflow attribution
  *   2. Zoom readiness + real 200% root font-scale delta verification
  *   3. Spacing Algebra gap provenance + live Axiomatic Layout group telemetry
  *   4. Path-independence latch & `ResizeObserver` loop detector
  *   5. Unified `@design-axioms/interaction` visible-only target/a11y audit pass
+ *   6. Optional nightly experimental checks (`options.experimental`)
  */
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -14,7 +16,9 @@ import { dirname, join } from "node:path";
 import type { Page } from "@playwright/test";
 import { audit as auditInteraction } from "@design-axioms/interaction/playwright";
 import type {
+  CheckStatus,
   DevtoolsFinding,
+  EngineAuditOptions,
   EngineAuditResult,
   LayoutGroupSnapshot,
 } from "./engine.ts";
@@ -34,7 +38,7 @@ export const DEFAULT_VIEWPORTS: readonly ViewportSpec[] = [
   { name: "zoom200-1440", width: 1440, height: 900, fontScale: 2 },
 ];
 
-export interface PageAuditOptions {
+export interface PageAuditOptions extends EngineAuditOptions {
   /** Include `@design-axioms/interaction` visible-only target/a11y pass (default: true). */
   readonly interaction?: boolean;
   /** Run path-independence latch check by sweeping wide -> narrow -> target (default: false on single page, true in multi-viewport). */
@@ -49,12 +53,16 @@ export interface PageAuditReport {
   readonly interactionFindingCount: number;
   readonly resizeObserverLoops: readonly string[];
   readonly findings: readonly DevtoolsFinding[];
+  readonly checkStatuses: readonly CheckStatus[];
 }
 
 declare global {
   interface Window {
     __axmDevtools?: {
-      runEngineAudit(doc?: Document): EngineAuditResult;
+      runEngineAudit(
+        doc?: Document,
+        options?: EngineAuditOptions,
+      ): EngineAuditResult;
     };
   }
 }
@@ -76,7 +84,14 @@ function engineBundleSource(): string {
 async function ensureEngineInjected(page: Page): Promise<void> {
   const ready = await page.evaluate(() => Boolean(window.__axmDevtools));
   if (!ready) {
-    await page.addScriptTag({ content: engineBundleSource() });
+    // Evaluate via Playwright's protocol channel (attaching explicitly onto
+    // `globalThis.__axmDevtools` because `page.evaluate(string)` runs in a local
+    // scope where `var __axmDevtools = ...` does not bind to `window`). This
+    // avoids injecting a `<script>` tag into the DOM and works cleanly under
+    // strict `default-src 'self'` CSP headers without bypassing CSP.
+    await page.evaluate(
+      `(() => { ${engineBundleSource()}; globalThis.__axmDevtools = __axmDevtools; })()`,
+    );
   }
 }
 
@@ -84,12 +99,12 @@ function layoutSignature(groups: readonly LayoutGroupSnapshot[]): string {
   return groups
     .map(
       (g) =>
-        `${g.selector}|${g.kind}|${g.arrangement ?? ""}|${g.columns ?? ""}`,
+        `${g.selector}|${g.kind}|${g.arrangement ?? ""}|${g.columns ?? ""}|${g.pairsLayout ?? ""}`,
     )
     .join("\n");
 }
 
-/** Runs all v0 checks on an already-navigated Playwright `Page`. */
+/** Runs all configured checks on an already-navigated Playwright `Page`. */
 export async function auditPage(
   page: Page,
   viewport: ViewportSpec,
@@ -125,11 +140,17 @@ export async function auditPage(
     await page.waitForTimeout(250);
 
     await ensureEngineInjected(page);
-    const engine = await page.evaluate(() =>
-      window.__axmDevtools!.runEngineAudit(document),
+    const engineOpts: EngineAuditOptions =
+      options.experimental !== undefined
+        ? { experimental: options.experimental }
+        : {};
+    const engine = await page.evaluate(
+      (opts) => window.__axmDevtools!.runEngineAudit(document, opts),
+      engineOpts,
     );
 
     const findings: DevtoolsFinding[] = [...engine.findings];
+    const checkStatuses: CheckStatus[] = [...engine.checkStatuses];
 
     // Check 4: Path-independence latch detection (widen -> return to target and compare decisions)
     if (options.checkLatch && engine.layoutGroups.length > 0) {
@@ -150,63 +171,99 @@ export async function auditPage(
       );
       if (layoutSignature(afterSweep.layoutGroups) !== baselineSig) {
         findings.push({
+          schemaVersion: 1,
           check: "layout-latch",
+          rule: "layout.path-independence-latch",
           severity: "error",
+          confidence: "confirmed",
           selector: "body",
           message: `Path-dependent layout latch detected after sweeping ${viewport.width}px -> ${probeWidth}px -> ${viewport.width}px.`,
-          details: {
+          evidence: {
             before: engine.layoutGroups.map((g) => ({
               selector: g.selector,
               arrangement: g.arrangement,
               columns: g.columns,
+              pairsLayout: g.pairsLayout,
             })),
             after: afterSweep.layoutGroups.map((g) => ({
               selector: g.selector,
               arrangement: g.arrangement,
               columns: g.columns,
+              pairsLayout: g.pairsLayout,
             })),
           },
         });
       }
+      checkStatuses.push({ check: "layout-latch", status: "complete" });
+    } else if (options.checkLatch) {
+      checkStatuses.push({
+        check: "layout-latch",
+        status: "skipped",
+        reason: "No visible [data-axm] groups on page.",
+      });
     }
 
     for (const msg of loops) {
       findings.push({
+        schemaVersion: 1,
         check: "resize-observer-loop",
+        rule: "layout.resize-observer-loop",
         severity: "error",
+        confidence: "confirmed",
         selector: "window",
         message: `ResizeObserver loop error: ${msg}`,
       });
     }
+    checkStatuses.push({ check: "resize-observer-loop", status: "complete" });
 
     // Check 5: Unified `@design-axioms/interaction` audit pass (visible-only)
     let interactionFindingCount = 0;
     if (options.interaction !== false) {
       try {
         const res = await auditInteraction(page as never);
-        const rawFindings =
-          (res as { findings?: Array<Record<string, unknown>> }).findings ?? [];
-        interactionFindingCount = rawFindings.length;
-        for (const f of rawFindings) {
+        const results = res.results ?? [];
+        for (const r of results) {
+          if (r.status !== "fail" && r.status !== "warn") continue;
+          interactionFindingCount++;
           findings.push({
+            schemaVersion: 1,
             check: "interaction",
-            severity:
-              f.severity === "error" || f.severity === "critical"
-                ? "error"
-                : "warning",
-            selector: String(f.selector ?? f.target ?? "document"),
-            message: String(f.message ?? f.rule ?? "Interaction audit finding"),
-            details: f,
+            rule: `interaction.${r.id}`,
+            severity: r.status === "fail" ? "error" : "warning",
+            confidence:
+              r.category === "normative-spec" ? "confirmed" : "observed",
+            selector: res.rootSelector || "document",
+            message: r.detail ? `${r.title}: ${r.detail}` : r.title,
+            evidence: {
+              id: r.id,
+              title: r.title,
+              category: r.category,
+              scope: r.scope,
+              status: r.status,
+              detail: r.detail,
+            },
           });
         }
+        checkStatuses.push({ check: "interaction", status: "complete" });
       } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
         findings.push({
+          schemaVersion: 1,
           check: "interaction",
+          rule: "interaction.skipped",
           severity: "info",
+          confidence: "observed",
           selector: "document",
-          message: `Interaction auditor skipped: ${err instanceof Error ? err.message : String(err)}`,
+          message: `Interaction auditor skipped: ${reason}`,
+        });
+        checkStatuses.push({
+          check: "interaction",
+          status: "inconclusive",
+          reason,
         });
       }
+    } else {
+      checkStatuses.push({ check: "interaction", status: "skipped" });
     }
 
     return {
@@ -215,6 +272,7 @@ export async function auditPage(
       interactionFindingCount,
       resizeObserverLoops: loops,
       findings,
+      checkStatuses,
     };
   } finally {
     page.off("pageerror", onError);
@@ -253,11 +311,14 @@ export async function auditUrl(
       Math.max(1, base.engine.zoomReadiness.bodyFontSizePx);
     if (ratio < 1.5) {
       zoomDeltaFindings.push({
+        schemaVersion: 1,
         check: "zoom-readiness",
+        rule: "zoom-readiness.scale-delta",
         severity: "error",
+        confidence: "confirmed",
         selector: "body",
         message: `200% root font-size probe scaled body font only ${ratio.toFixed(2)}x (${base.engine.zoomReadiness.bodyFontSizePx}px -> ${zoomed.engine.zoomReadiness.bodyFontSizePx}px).`,
-        details: {
+        evidence: {
           baseBodyPx: base.engine.zoomReadiness.bodyFontSizePx,
           zoomedBodyPx: zoomed.engine.zoomReadiness.bodyFontSizePx,
           ratio,
