@@ -1,8 +1,9 @@
 name: Publish
 
 on:
-  release:
-    types: [published]
+  push:
+    branches: [main]
+    paths: [.release-plan.json]
   schedule:
     - cron: "0 8 * * *"
   workflow_dispatch:
@@ -15,7 +16,7 @@ on:
           - nightly
         default: nightly
       dry_run:
-        description: "Run npm publish --dry-run instead of publishing"
+        description: "Run release-plan / npm publish in dry-run mode instead of publishing"
         type: boolean
         default: true
 
@@ -33,20 +34,30 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   publish-stable:
-    name: Publish stable (@design-axioms/features & @design-axioms/devtools)
-    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.channel == 'stable')
+    name: Publish planned release (@design-axioms/features & @design-axioms/devtools)
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.channel == 'stable')
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
+      - name: Publish only from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::A release is published from main, and this run is on $GITHUB_REF."
+          exit 1
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@v4
+      # Intentionally omit registry-url so setup-node does not write a token placeholder
+      # into .npmrc, allowing npm OIDC Trusted Publishing to authenticate directly.
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-          registry-url: "https://registry.npmjs.org"
       - run: pnpm install --frozen-lockfile
       - name: Build stable channel (nightly physically absent)
         run: AXM_CHANNEL=stable pnpm build
@@ -56,22 +67,18 @@ jobs:
             echo "::error::Stable build must not contain dist/experimental/"
             exit 1
           fi
-      - name: Publish packages (OIDC Trusted Publishing)
+      - name: Check npm version (OIDC requires >= 11.5.1)
+        run: npm --version
+      - name: Publish planned release (OIDC Trusted Publishing)
+        env:
+          GITHUB_AUTH: ${{ github.token }}
+          NPM_CONFIG_PROVENANCE: true
         run: |
-          for pkg in packages/features packages/devtools; do
-            PKG_VERSION=$(node -p "require('./$pkg/package.json').version")
-            DIST_TAG="latest"
-            if echo "$PKG_VERSION" | grep -q -- '-alpha\.'; then
-              DIST_TAG="alpha"
-            elif echo "$PKG_VERSION" | grep -q -- '-'; then
-              DIST_TAG="next"
-            fi
-            if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
-              (cd "$pkg" && npm publish --dry-run --provenance --access public --tag "$DIST_TAG")
-            else
-              (cd "$pkg" && npm publish --provenance --access public --tag "$DIST_TAG")
-            fi
-          done
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+            pnpm exec release-plan publish --access public --github-prerelease --dryRun
+          else
+            pnpm exec release-plan publish --access public --github-prerelease
+          fi
 
   publish-nightly:
     name: Publish nightly (@design-axioms/devtools@nightly)
