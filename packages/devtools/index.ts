@@ -1,6 +1,7 @@
 export {
   availableExperimentalChecks,
   buildChannel,
+  checkInteraction,
   checkLayoutAndGaps,
   checkOverflow,
   checkZoomReadiness,

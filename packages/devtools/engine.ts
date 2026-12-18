@@ -4,13 +4,19 @@
  * Runs read-only DOM/computed-style checks inside any live document (Playwright
  * runner, CLI, or live `<axm-devtools>` Shadow DOM overlay):
  *   1. Document + container-level horizontal overflow attribution
- *   2. Zoom readiness (`px` vs `rem` font declarations)
+ *   2. Zoom readiness (`px` vs `rem` font declarations, including `adoptedStyleSheets`)
  *   3. Spacing Algebra gap provenance (`inner > outer` without enclosure) + live
  *      Axiomatic Layout group telemetry (`Stack`, `Shelf`, `Cluster`, `Switcher`,
  *      `Grid`, `PairList`, `Shell`, `InlineSwitcher`)
- *   4. Nightly experimental checks (physically absent from `stable` builds;
+ *   4. Static `@design-axioms/interaction` per-element audit (nested controls,
+ *      semantics/toggles, WCAG 2.5.8 target separation, `#hash` arrival, drag/hover parity)
+ *   5. Nightly experimental checks (physically absent from `stable` builds;
  *      compiled in only on `nightly` and activated explicitly via `options.experimental`)
  */
+import {
+  auditSnapshot,
+  type AuditSnapshotResult,
+} from "@design-axioms/interaction/auditor";
 import {
   attachElementRef,
   describeElement,
@@ -241,7 +247,11 @@ export function checkZoomReadiness(doc: Document): {
 
   let remRuleCount = 0;
   let pxFontRuleCount = 0;
-  for (const sheet of Array.from(doc.styleSheets)) {
+  const sheets = new Set<CSSStyleSheet>(Array.from(doc.styleSheets));
+  if (Array.isArray(doc.adoptedStyleSheets)) {
+    for (const adopted of doc.adoptedStyleSheets) sheets.add(adopted);
+  }
+  for (const sheet of sheets) {
     let rules: CSSRuleList;
     try {
       rules = sheet.cssRules;
@@ -429,6 +439,156 @@ export function checkLayoutAndGaps(doc: Document): {
   return { layoutGroups, findings };
 }
 
+export interface RawInteractionFinding {
+  readonly rule: string;
+  readonly subrule?: string;
+  readonly severity: "error" | "warning";
+  readonly category: string;
+  readonly scope: string;
+  readonly selector: string;
+  readonly label: string;
+  readonly message: string;
+  readonly evidence?: Record<string, unknown>;
+  readonly el?: Element;
+}
+
+/**
+ * Projects a `@design-axioms/interaction` snapshot into unified per-element
+ * `DevtoolsFinding` entries, preferring first-class `snapshot.findings` when
+ * present and falling back gracefully for `@design-axioms/interaction <= 0.1.0-alpha.4`.
+ */
+export function mapInteractionSnapshot(
+  snapshot: AuditSnapshotResult & {
+    readonly findings?: readonly RawInteractionFinding[];
+  },
+  fallbackEl?: Element,
+): DevtoolsFinding[] {
+  const findings: DevtoolsFinding[] = [];
+
+  if (Array.isArray(snapshot.findings)) {
+    for (const f of snapshot.findings) {
+      findings.push(
+        attachElementRef(
+          {
+            schemaVersion: 1,
+            check: "interaction",
+            rule: `interaction.${f.rule}`,
+            severity: f.severity,
+            confidence:
+              f.category === "normative-spec" ? "confirmed" : "observed",
+            selector: f.selector,
+            message: f.message,
+            evidence: {
+              rule: f.rule,
+              ...(f.subrule ? { subrule: f.subrule } : {}),
+              category: f.category,
+              scope: f.scope,
+              label: f.label,
+              ...(f.evidence ?? {}),
+            },
+          },
+          f.el,
+        ),
+      );
+    }
+    return findings;
+  }
+
+  for (const issue of snapshot.spacing.hardFailures) {
+    findings.push(
+      attachElementRef(
+        {
+          schemaVersion: 1,
+          check: "interaction",
+          rule: "interaction.target-size-minimum",
+          severity: "error",
+          confidence: "confirmed",
+          selector: describeElement(issue.el),
+          message: `${issue.label}: ${issue.detail}`,
+          evidence: {
+            rule: "target-size-minimum",
+            subrule: issue.type,
+            tier: issue.tier,
+            category: issue.category,
+            label: issue.label,
+          },
+        },
+        issue.el,
+      ),
+    );
+  }
+  for (const issue of snapshot.spacing.coarseWarnings) {
+    findings.push(
+      attachElementRef(
+        {
+          schemaVersion: 1,
+          check: "interaction",
+          rule: "interaction.target-size-minimum",
+          severity: "warning",
+          confidence: "observed",
+          selector: describeElement(issue.el),
+          message: `${issue.label}: ${issue.detail}`,
+          evidence: {
+            rule: "target-size-minimum",
+            subrule: issue.type,
+            tier: issue.tier,
+            category: issue.category,
+            label: issue.label,
+          },
+        },
+        issue.el,
+      ),
+    );
+  }
+
+  for (const r of snapshot.results) {
+    if (r.status !== "fail" && r.status !== "warn") continue;
+    if (r.id === "target-size-minimum") continue;
+    findings.push(
+      attachElementRef(
+        {
+          schemaVersion: 1,
+          check: "interaction",
+          rule: `interaction.${r.id}`,
+          severity: r.status === "fail" ? "error" : "warning",
+          confidence:
+            r.category === "normative-spec" ? "confirmed" : "observed",
+          selector: "body",
+          message: r.detail ? `${r.title}: ${r.detail}` : r.title,
+          evidence: {
+            id: r.id,
+            title: r.title,
+            category: r.category,
+            scope: r.scope,
+            status: r.status,
+            detail: r.detail,
+          },
+        },
+        fallbackEl,
+      ),
+    );
+  }
+
+  return findings;
+}
+
+/**
+ * Check 4: Static `@design-axioms/interaction` audit pass inside the live document.
+ *
+ * Maps per-element `AuditFinding[]` 1:1 into `DevtoolsFinding` with exact
+ * selectors and non-enumerable `element` refs so `<axm-devtools>` highlights
+ * the exact offending control without double-injecting a second bundle.
+ */
+export function checkInteraction(doc: Document = document): {
+  findings: DevtoolsFinding[];
+} {
+  if (!doc.body) return { findings: [] };
+  const snapshot = auditSnapshot(doc.body) as AuditSnapshotResult & {
+    readonly findings?: readonly RawInteractionFinding[];
+  };
+  return { findings: mapInteractionSnapshot(snapshot, doc.body) };
+}
+
 function matchesRequestedExperimental(
   check: InPageCheck,
   requested: true | readonly string[],
@@ -460,6 +620,32 @@ export function runEngineAudit(
     { check: "zoom-readiness", status: "complete" },
     { check: "gap-inversion", status: "complete" },
   ];
+
+  if (options.interaction !== false) {
+    try {
+      const interaction = checkInteraction(doc);
+      findings.push(...interaction.findings);
+      checkStatuses.push({ check: "interaction", status: "complete" });
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      findings.push({
+        schemaVersion: 1,
+        check: "interaction",
+        rule: "interaction.skipped",
+        severity: "info",
+        confidence: "observed",
+        selector: "document",
+        message: `Interaction auditor skipped: ${reason}`,
+      });
+      checkStatuses.push({
+        check: "interaction",
+        status: "inconclusive",
+        reason,
+      });
+    }
+  } else {
+    checkStatuses.push({ check: "interaction", status: "skipped" });
+  }
 
   const expRequested = options.experimental;
   const available = availableExperimentalChecks();

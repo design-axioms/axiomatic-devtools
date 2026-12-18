@@ -1,11 +1,15 @@
 import { chromium } from "@playwright/test";
-import { auditUrl, DEFAULT_VIEWPORTS } from "./playwright.ts";
+import {
+  auditUrl,
+  DEFAULT_VIEWPORTS,
+  type NavigationWaitUntil,
+} from "./playwright.ts";
 
 function printHelp(): void {
   console.log(`axm-devtools — Cross-pillar audit CLI for Axiomatic
 
 Usage:
-  axm-devtools audit <url> [--json] [--no-interaction] [--no-latch] [--experimental[=a,b]]
+  axm-devtools audit <url> [--json] [--no-interaction] [--no-latch] [--wait-until=load|domcontentloaded|networkidle|commit] [--experimental[=a,b]]
 
 Checks (stable):
   1. Document + container-level horizontal overflow attribution
@@ -18,8 +22,30 @@ Options:
   --json                       Emit full JSON report (including checkStatuses)
   --no-interaction             Skip @design-axioms/interaction pass
   --no-latch                   Skip width-sweep path-independence latch check
+  --wait-until=<event>         Navigation readiness: load (default), domcontentloaded, networkidle, commit
   --experimental[=c1,c2]       Opt into nightly experimental checks (nightly builds only)
 `);
+}
+
+function parseWaitUntilFlag(
+  args: readonly string[],
+): NavigationWaitUntil | undefined {
+  for (const arg of args) {
+    if (!arg.startsWith("--wait-until=")) continue;
+    const value = arg.slice("--wait-until=".length).trim().toLowerCase();
+    if (
+      value === "load" ||
+      value === "domcontentloaded" ||
+      value === "networkidle" ||
+      value === "commit"
+    ) {
+      return value;
+    }
+    throw new Error(
+      `Invalid --wait-until="${value}" (expected load, domcontentloaded, networkidle, or commit).`,
+    );
+  }
+  return undefined;
 }
 
 function parseExperimentalFlag(
@@ -56,6 +82,7 @@ async function main(): Promise<void> {
   const interaction = !args.includes("--no-interaction");
   const checkLatch = !args.includes("--no-latch");
   const experimental = parseExperimentalFlag(args);
+  const waitUntil = parseWaitUntilFlag(args);
 
   const browser = await chromium.launch({ headless: true });
   try {
@@ -65,6 +92,7 @@ async function main(): Promise<void> {
       interaction,
       checkLatch,
       experimental,
+      ...(waitUntil ? { waitUntil } : {}),
     });
 
     if (asJson) {

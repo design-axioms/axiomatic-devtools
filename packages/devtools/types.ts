@@ -84,6 +84,13 @@ export interface ZoomReadinessReport {
 
 export interface EngineAuditOptions {
   /**
+   * Include `@design-axioms/interaction` static in-page checks (default: `true`).
+   * Runs inside `runEngineAudit()` so both Playwright runs and the live
+   * `<axm-devtools>` overlay highlight exact interaction violations without
+   * double-injecting a second browser bundle.
+   */
+  readonly interaction?: boolean;
+  /**
    * Opt-in activation for nightly experimental checks.
    * - `false` / omitted (default): run only stable checks.
    * - `true`: run all experimental checks compiled into this channel.
@@ -145,13 +152,27 @@ export function isElementVisible(
   el: Element,
   style: CSSStyleDeclaration = getComputedStyle(el),
 ): boolean {
-  if (el.tagName === "AXM-DEVTOOLS") return false;
-  if (style.display === "none" || style.visibility === "hidden") return false;
-  if (el.hasAttribute("hidden") || el.hasAttribute("data-axm-mechanical")) {
+  if (
+    el.tagName === "AXM-DEVTOOLS" ||
+    el.hasAttribute("hidden") ||
+    el.hasAttribute("data-axm-mechanical") ||
+    el.closest("axm-devtools, [data-axm-mechanical], [inert]") !== null
+  ) {
     return false;
   }
+  if (style.display === "none" || style.visibility === "hidden") return false;
   const closedDetails = el.closest("details:not([open])");
   if (closedDetails && el.closest("summary") === null) return false;
+  if (typeof el.checkVisibility === "function") {
+    if (
+      !el.checkVisibility({
+        checkOpacity: false,
+        checkVisibilityCSS: true,
+      })
+    ) {
+      return false;
+    }
+  }
   const rect = el.getBoundingClientRect();
   return rect.width > 0 || rect.height > 0;
 }
