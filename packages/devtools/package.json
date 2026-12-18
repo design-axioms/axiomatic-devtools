@@ -48,6 +48,15 @@
     "access": "public",
     "tag": "alpha"
   },
+  "release-plan": {
+    "semverIncrementAs": {
+      "major": "prerelease",
+      "minor": "prerelease",
+      "patch": "prerelease"
+    },
+    "semverIncrementTag": "alpha",
+    "publishTag": "alpha"
+  },
   "scripts": {
     "build": "node build.ts",
     "build:nightly": "AXM_CHANNEL=nightly node build.ts"

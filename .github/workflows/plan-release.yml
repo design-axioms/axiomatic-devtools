@@ -1,0 +1,121 @@
+# Opens or updates the release pull request for @design-axioms/features and @design-axioms/devtools.
+# Nothing here publishes. Merging the pull request does, through publish.yml.
+
+name: Plan Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_run:
+    workflows: [Publish]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: plan-release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: pnpm install --frozen-lockfile
+      - id: plan
+        env:
+          GITHUB_AUTH: ${{ github.token }}
+        run: |
+          node --input-type=module <<'EOF'
+          import { spawnSync } from "node:child_process";
+          import fs from "node:fs";
+
+          const manifests = [
+            "packages/features/package.json",
+            "packages/devtools/package.json",
+          ];
+          for (const manifest of manifests) {
+            const pkg = JSON.parse(fs.readFileSync(manifest, "utf8"));
+            const expectedTag = `v${pkg.version}-${pkg.name}`;
+            const check = spawnSync("git", ["rev-parse", "--verify", "--quiet", `refs/tags/${expectedTag}`], {
+              encoding: "utf8",
+            });
+            if (check.status !== 0) {
+              console.log(`Waiting for ${expectedTag} tag; skipping plan.`);
+              process.exit(0);
+            }
+          }
+
+          const res = spawnSync("pnpm", ["exec", "release-plan", "prepare"], {
+            encoding: "utf8",
+          });
+          process.stdout.write(res.stdout ?? "");
+          process.stderr.write(res.stderr ?? "");
+          if (res.status !== 0) {
+            process.exit(res.status ?? 1);
+          }
+
+          const plan = JSON.parse(fs.readFileSync(".release-plan.json", "utf8"));
+          const releases = Object.entries(plan.solution ?? {}).filter(([, entry]) => Boolean(entry?.newVersion));
+          if (releases.length === 0) {
+            console.log("No releasable changes since the last tagged release.");
+            process.exit(0);
+          }
+
+          const summary = releases.map(([name, entry]) => `${name}@${entry.newVersion}`).join(", ");
+          const out = process.env.GITHUB_OUTPUT;
+          if (out) {
+            const body = [
+              `Merging this pull request releases ${releases.map(([name, entry]) => `\`${name}\` ${entry.newVersion}`).join(" and ")} under the npm dist-tag \`alpha\`.`,
+              "",
+              "The Publish workflow will run CI on the merged commit, build the stable channel (verifying `dist/experimental/` is absent), and publish via npm OIDC Trusted Publishing.",
+              "",
+              "---",
+              "",
+              plan.description.trim(),
+            ].join("\n");
+            fs.appendFileSync(out, `has_release=true\n`);
+            fs.appendFileSync(out, `summary=${summary}\n`);
+            fs.appendFileSync(out, `body<<__RELEASE_PLAN_BODY__\n${body}\n__RELEASE_PLAN_BODY__\n`);
+          }
+          EOF
+      - id: pull-request
+        if: steps.plan.outputs.has_release == 'true'
+        uses: peter-evans/create-pull-request@v8
+        with:
+          branch: release-preview
+          base: main
+          add-paths: |
+            .release-plan.json
+            CHANGELOG.md
+            packages/features/package.json
+            packages/devtools/package.json
+          commit-message: Prepare Release (${{ steps.plan.outputs.summary }}) using release-plan
+          title: Prepare Release
+          body: ${{ steps.plan.outputs.body }}
+          labels: internal
+          sign-commits: true
+      - name: Run CI on the release branch
+        if: >-
+          steps.pull-request.outputs.pull-request-operation == 'created' ||
+          steps.pull-request.outputs.pull-request-operation == 'updated'
+        run: gh workflow run ci.yml --ref release-preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
