@@ -297,4 +297,47 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
       await browser.close();
     }
   });
+
+  it("surfaces and highlights live interaction findings inside <axm-devtools>", async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 640, height: 480 },
+      });
+      await page.setContent(`<!doctype html>
+        <html>
+          <head><style>
+            body { margin: 0; font-size: 1rem; }
+            .tiny { width: 12px; height: 12px; padding: 0; border: 0; }
+          </style></head>
+          <body>
+            <div style="display:flex;gap:0;margin-top:32px">
+              <button id="tiny-1" class="tiny" type="button">1</button>
+              <button id="tiny-2" class="tiny" type="button">2</button>
+            </div>
+          </body>
+        </html>`);
+      const overlay = await mountOverlay(page);
+      await overlay.getByRole("button", { name: /Axm/ }).click();
+      const rows = overlay.getByRole("tabpanel").getByRole("button");
+      assert.ok((await rows.count()) >= 2);
+      const firstInteractionRow = rows
+        .filter({ hasText: "button#tiny-1" })
+        .first();
+      await firstInteractionRow.click();
+      assert.equal(await overlay.locator(".hl-box").count(), 1);
+      const boxTop = await overlay
+        .locator(".hl-box")
+        .evaluate((el) => el.getBoundingClientRect().top);
+      const btnTop = await page
+        .locator("#tiny-1")
+        .evaluate((el) => el.getBoundingClientRect().top);
+      assert.ok(
+        Math.abs(boxTop - btnTop) <= 1,
+        `expected highlight box on #tiny-1 (${btnTop}px), got ${boxTop}px`,
+      );
+    } finally {
+      await browser.close();
+    }
+  });
 });

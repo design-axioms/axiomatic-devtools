@@ -1,7 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
-import { auditPage } from "../packages/devtools/playwright.ts";
+import { mapInteractionSnapshot } from "../packages/devtools/engine.ts";
+import { auditPage, auditUrl } from "../packages/devtools/playwright.ts";
 
 describe("@design-axioms/devtools v0 engine", () => {
   it("detects document overflow, container overflow, fixed px fonts, and open gap inversions", async () => {
@@ -104,9 +105,16 @@ describe("@design-axioms/devtools v0 engine", () => {
           },
           body: `<!doctype html>
             <html>
-              <head><style>body { font-size: 1rem; }</style></head>
+              <head><style>
+                body { font-size: 1rem; }
+                .tiny { width: 12px; height: 12px; padding: 0; border: 0; }
+              </style></head>
               <body>
-                <button><a href="#nested">Nested interactive violation</a></button>
+                <button><a id="nested-link" href="#nested">Nested interactive violation</a></button>
+                <div style="display:flex;gap:0;margin-top:40px">
+                  <button id="tiny-a" class="tiny" type="button">A</button>
+                  <button id="tiny-b" class="tiny" type="button">B</button>
+                </div>
               </body>
             </html>`,
         }),
@@ -118,8 +126,8 @@ describe("@design-axioms/devtools v0 engine", () => {
         { interaction: true, checkLatch: false },
       );
       assert.ok(
-        report.interactionFindingCount >= 1,
-        "should count fail/warn entries from AuditReport.results",
+        report.interactionFindingCount >= 3,
+        "should report per-element interaction findings across rules",
       );
       assert.ok(
         report.findings.some(
@@ -129,6 +137,208 @@ describe("@design-axioms/devtools v0 engine", () => {
             f.severity === "error",
         ),
         `expected interaction.no-nested-interactive error, got ${JSON.stringify(report.findings)}`,
+      );
+      assert.ok(
+        report.findings.some(
+          (f) =>
+            f.check === "interaction" &&
+            f.rule === "interaction.target-size-minimum" &&
+            f.selector === "button#tiny-a",
+        ),
+        "should preserve exact element selector for WCAG 2.5.8 target failures",
+      );
+      assert.ok(
+        report.findings.some(
+          (f) =>
+            f.check === "interaction" &&
+            f.rule === "interaction.target-size-minimum" &&
+            f.selector === "button#tiny-b",
+        ),
+        "should report each failing target individually instead of collapsing to body",
+      );
+      // Unified single-bundle injection: no separate __axmLoadedAuditor global needed.
+      assert.equal(
+        await page.evaluate(() =>
+          Boolean(
+            (window as unknown as { __axmLoadedAuditor?: unknown })
+              .__axmLoadedAuditor,
+          ),
+        ),
+        false,
+        "interaction checks should run inside the unified engine.iife.js bundle without double injection",
+      );
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it("scans adoptedStyleSheets in checkZoomReadiness and completes auditUrl on pages with active polling", async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage();
+      await page.route("http://poll.local/**", (route) => {
+        if (route.request().url().endsWith("/poll")) {
+          return route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({ ok: true }),
+          });
+        }
+        return route.fulfill({
+          status: 200,
+          contentType: "text/html",
+          body: `<!doctype html>
+            <html>
+              <head>
+                <script>
+                  const sheet = new CSSStyleSheet();
+                  sheet.replaceSync('body { font-size: 14px; } p { font-size: 13px; }');
+                  document.adoptedStyleSheets = [sheet];
+                  setInterval(() => { fetch('/poll').catch(() => {}); }, 250);
+                </script>
+              </head>
+              <body><p>Adopted stylesheet + polling app</p></body>
+            </html>`,
+        });
+      });
+
+      const result = await auditUrl(
+        page,
+        "http://poll.local/",
+        [{ name: "desktop-1024", width: 1024, height: 600, fontScale: 1 }],
+        { interaction: false, checkLatch: false, navigationTimeoutMs: 5000 },
+      );
+      const report = result.reports[0];
+      assert.ok(report);
+      assert.equal(report.engine.zoomReadiness.pxFontRuleCount, 2);
+      assert.equal(report.engine.zoomReadiness.remRuleCount, 0);
+      assert.ok(
+        report.findings.some((f) => f.rule === "zoom-readiness.px-only"),
+        "checkZoomReadiness should detect fixed px font-size rules declared in adoptedStyleSheets",
+      );
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it("maps first-class per-element interaction AuditFinding[] 1:1 with non-enumerable element refs", () => {
+    const fakeEl = { tagName: "A" } as unknown as Element;
+    const mapped = mapInteractionSnapshot({
+      surface: {
+        stops: [],
+        overlays: [],
+        regions: [],
+        pointerCursorSuspects: [],
+      },
+      results: [],
+      spacing: {
+        totalStops: 0,
+        hardFailures: [],
+        coarseWarnings: [],
+        issues: [],
+      },
+      hashAudit: {
+        linksChecked: 0,
+        malformedFragments: [],
+        missingTargets: [],
+        nonFocusableTargets: [],
+        missingArrivalStyle: [],
+        focusVisibleOnlyAdvisories: [],
+        missingScrollMargin: [],
+      },
+      switchStats: {
+        hasGroups: false,
+        groupCount: 0,
+        stopCount: 0,
+        flatStepsWorst: 0,
+        flatStepsAvg: "0",
+        groupStepsWorst: 0,
+        groupStepsAvg: "0",
+      },
+      findings: [
+        {
+          rule: "no-nested-interactive",
+          subrule: "nested-interactive",
+          severity: "error",
+          category: "normative-spec",
+          scope: "static",
+          selector: "a#nested-link",
+          label: "Nested inside Outer",
+          message: "Nested interactive control: Nested inside Outer.",
+          evidence: { ancestorSelector: "button#outer-btn" },
+          el: fakeEl,
+        },
+      ],
+    });
+
+    assert.equal(mapped.length, 1);
+    const finding = mapped[0]!;
+    assert.equal(finding.check, "interaction");
+    assert.equal(finding.rule, "interaction.no-nested-interactive");
+    assert.equal(finding.severity, "error");
+    assert.equal(finding.confidence, "confirmed");
+    assert.equal(finding.selector, "a#nested-link");
+    assert.equal(finding.element, fakeEl);
+    assert.equal(
+      Object.prototype.propertyIsEnumerable.call(finding, "element"),
+      false,
+      "element handle must stay non-enumerable for JSON / Playwright IPC safety",
+    );
+    assert.deepEqual(finding.evidence, {
+      rule: "no-nested-interactive",
+      subrule: "nested-interactive",
+      category: "normative-spec",
+      scope: "static",
+      label: "Nested inside Outer",
+      ancestorSelector: "button#outer-btn",
+    });
+  });
+
+  it("keeps rendered [inert] subtrees in layout telemetry and waits for responsive CSS transitions before auditing", async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 1024, height: 600 },
+      });
+      await page.setContent(`<!doctype html>
+        <html>
+          <head>
+            <style>
+              body { margin: 0; font-size: 1rem; }
+              .btn { width: 12px; height: 12px; padding: 0; border: 0; transition: width 150ms linear, height 150ms linear; }
+              @media (max-width: 600px) {
+                .btn { width: 44px; height: 44px; }
+              }
+            </style>
+          </head>
+          <body>
+            <main inert data-axm="Stack" id="bg-stack">
+              <div>Background A</div>
+              <div>Background B</div>
+            </main>
+            <div style="display:flex;gap:16px;margin-top:20px">
+              <button id="t1" class="btn" type="button">One</button>
+              <button id="t2" class="btn" type="button">Two</button>
+            </div>
+          </body>
+        </html>`);
+
+      const report = await auditPage(
+        page,
+        { name: "mobile-390", width: 390, height: 600, fontScale: 1 },
+        { interaction: true, checkLatch: false },
+      );
+
+      assert.ok(
+        report.engine.layoutGroups.some((g) => g.selector === "main#bg-stack"),
+        "rendered [inert] layout groups must remain visible to layout telemetry",
+      );
+      assert.equal(
+        report.findings.some(
+          (f) => f.rule === "interaction.target-size-minimum",
+        ),
+        false,
+        "auditPage should wait for responsive CSS transitions to settle at 44x44px before auditing target sizes",
       );
     } finally {
       await browser.close();

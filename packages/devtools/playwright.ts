@@ -14,7 +14,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import type { Page } from "@playwright/test";
-import { audit as auditInteraction } from "@design-axioms/interaction/playwright";
 import type {
   CheckStatus,
   DevtoolsFinding,
@@ -38,13 +37,27 @@ export const DEFAULT_VIEWPORTS: readonly ViewportSpec[] = [
   { name: "zoom200-1440", width: 1440, height: 900, fontScale: 2 },
 ];
 
+export type NavigationWaitUntil =
+  "load" | "domcontentloaded" | "networkidle" | "commit";
+
 export interface PageAuditOptions extends EngineAuditOptions {
-  /** Include `@design-axioms/interaction` visible-only target/a11y pass (default: true). */
+  /** Include `@design-axioms/interaction` static in-page audit pass (default: true). */
   readonly interaction?: boolean;
   /** Run path-independence latch check by sweeping wide -> narrow -> target (default: false on single page, true in multi-viewport). */
   readonly checkLatch?: boolean;
   /** Font scale multiplier applied to `html` (default: 1). */
   readonly fontScale?: number;
+}
+
+export interface UrlAuditOptions extends Omit<PageAuditOptions, "fontScale"> {
+  /**
+   * Playwright navigation lifecycle event to wait for before running checks
+   * (default: `"load"` so apps with live polling or SSE connections never hang
+   * waiting for `"networkidle"`).
+   */
+  readonly waitUntil?: NavigationWaitUntil;
+  /** Navigation timeout in milliseconds (default: 20000). */
+  readonly navigationTimeoutMs?: number;
 }
 
 export interface PageAuditReport {
@@ -104,6 +117,104 @@ function layoutSignature(groups: readonly LayoutGroupSnapshot[]): string {
     .join("\n");
 }
 
+/**
+ * Waits for web fonts, the expected viewport width, any finite responsive CSS
+ * transitions triggered by the resize, and two consecutive stable animation
+ * frames (with bounded fallbacks for rAF-throttled headless tabs or long
+ * transitions) so ResizeObserver and layout updates settle without arbitrary
+ * fixed sleeps.
+ */
+async function waitForLayoutSettled(
+  page: Page,
+  expectedWidth: number,
+): Promise<void> {
+  await page.evaluate(async (targetWidth: number) => {
+    if (document.fonts && typeof document.fonts.ready?.then === "function") {
+      await Promise.race([
+        document.fonts.ready,
+        new Promise<void>((r) => setTimeout(r, 1500)),
+      ]);
+    }
+
+    const waitFrame = () =>
+      new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(finish, 60);
+        requestAnimationFrame(finish);
+      });
+
+    // Let the resize trigger any responsive CSS transitions before inspecting them.
+    await waitFrame();
+
+    if (typeof document.getAnimations === "function") {
+      const finiteTransitions = document.getAnimations().filter((anim) => {
+        if (
+          typeof CSSTransition !== "undefined" &&
+          !(anim instanceof CSSTransition)
+        ) {
+          return false;
+        }
+        const timing = anim.effect?.getComputedTiming();
+        const endTime = timing?.endTime;
+        return (
+          typeof endTime === "number" && Number.isFinite(endTime) && endTime > 0
+        );
+      });
+      if (finiteTransitions.length > 0) {
+        await Promise.race([
+          Promise.allSettled(finiteTransitions.map((a) => a.finished)),
+          new Promise<void>((r) => setTimeout(r, 500)),
+        ]);
+      }
+    }
+
+    await new Promise<void>((resolve) => {
+      let done = false;
+      let stableFrames = 0;
+      let lastSnapshot = "";
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(fallback);
+        resolve();
+      };
+      const fallback = setTimeout(finish, 300);
+      const readSnapshot = () => {
+        const groups = Array.from(document.querySelectorAll("[data-axm]"))
+          .map(
+            (g) =>
+              `${g.getAttribute("data-axm-arrangement") ?? ""}|${g.getAttribute("data-axm-columns") ?? ""}|${g.getAttribute("data-axm-pairs-layout") ?? ""}`,
+          )
+          .join(";");
+        return `${window.innerWidth}x${window.innerHeight}|${document.documentElement.scrollWidth}|${document.documentElement.scrollHeight}|${groups}`;
+      };
+      const step = () => {
+        if (done) return;
+        const snap = readSnapshot();
+        const widthReady = Math.abs(window.innerWidth - targetWidth) <= 1;
+        if (widthReady && snap === lastSnapshot) {
+          stableFrames++;
+        } else {
+          stableFrames = 0;
+        }
+        lastSnapshot = snap;
+        if (stableFrames >= 2) {
+          finish();
+          return;
+        }
+        requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+  }, expectedWidth);
+}
+
 /** Runs all configured checks on an already-navigated Playwright `Page`. */
 export async function auditPage(
   page: Page,
@@ -136,14 +247,17 @@ export async function auditPage(
         tag.textContent = `html { font-size: ${scale * 100}% !important; }`;
       }
     }, fontScale);
-    await page.evaluate(() => document.fonts.ready);
-    await page.waitForTimeout(250);
+    await waitForLayoutSettled(page, viewport.width);
 
     await ensureEngineInjected(page);
-    const engineOpts: EngineAuditOptions =
-      options.experimental !== undefined
+    const engineOpts: EngineAuditOptions = {
+      ...(options.interaction !== undefined
+        ? { interaction: options.interaction }
+        : {}),
+      ...(options.experimental !== undefined
         ? { experimental: options.experimental }
-        : {};
+        : {}),
+    };
     const engine = await page.evaluate(
       (opts) => window.__axmDevtools!.runEngineAudit(document, opts),
       engineOpts,
@@ -160,14 +274,14 @@ export async function auditPage(
         width: probeWidth,
         height: viewport.height,
       });
-      await page.waitForTimeout(180);
+      await waitForLayoutSettled(page, probeWidth);
       await page.setViewportSize({
         width: viewport.width,
         height: viewport.height,
       });
-      await page.waitForTimeout(220);
+      await waitForLayoutSettled(page, viewport.width);
       const afterSweep = await page.evaluate(() =>
-        window.__axmDevtools!.runEngineAudit(document),
+        window.__axmDevtools!.runEngineAudit(document, { interaction: false }),
       );
       if (layoutSignature(afterSweep.layoutGroups) !== baselineSig) {
         findings.push({
@@ -216,55 +330,9 @@ export async function auditPage(
     }
     checkStatuses.push({ check: "resize-observer-loop", status: "complete" });
 
-    // Check 5: Unified `@design-axioms/interaction` audit pass (visible-only)
-    let interactionFindingCount = 0;
-    if (options.interaction !== false) {
-      try {
-        const res = await auditInteraction(page as never);
-        const results = res.results ?? [];
-        for (const r of results) {
-          if (r.status !== "fail" && r.status !== "warn") continue;
-          interactionFindingCount++;
-          findings.push({
-            schemaVersion: 1,
-            check: "interaction",
-            rule: `interaction.${r.id}`,
-            severity: r.status === "fail" ? "error" : "warning",
-            confidence:
-              r.category === "normative-spec" ? "confirmed" : "observed",
-            selector: res.rootSelector || "document",
-            message: r.detail ? `${r.title}: ${r.detail}` : r.title,
-            evidence: {
-              id: r.id,
-              title: r.title,
-              category: r.category,
-              scope: r.scope,
-              status: r.status,
-              detail: r.detail,
-            },
-          });
-        }
-        checkStatuses.push({ check: "interaction", status: "complete" });
-      } catch (err) {
-        const reason = err instanceof Error ? err.message : String(err);
-        findings.push({
-          schemaVersion: 1,
-          check: "interaction",
-          rule: "interaction.skipped",
-          severity: "info",
-          confidence: "observed",
-          selector: "document",
-          message: `Interaction auditor skipped: ${reason}`,
-        });
-        checkStatuses.push({
-          check: "interaction",
-          status: "inconclusive",
-          reason,
-        });
-      }
-    } else {
-      checkStatuses.push({ check: "interaction", status: "skipped" });
-    }
+    const interactionFindingCount = findings.filter(
+      (f) => f.check === "interaction" && f.severity !== "info",
+    ).length;
 
     return {
       viewport,
@@ -284,19 +352,24 @@ export async function auditUrl(
   page: Page,
   url: string,
   viewports: readonly ViewportSpec[] = DEFAULT_VIEWPORTS,
-  options: Omit<PageAuditOptions, "fontScale"> = {},
+  options: UrlAuditOptions = {},
 ): Promise<{
   readonly url: string;
   readonly reports: readonly PageAuditReport[];
   readonly zoomDeltaFindings: readonly DevtoolsFinding[];
 }> {
-  await page.goto(url, { waitUntil: "networkidle", timeout: 20000 });
+  const {
+    waitUntil = "load",
+    navigationTimeoutMs = 20000,
+    ...pageOpts
+  } = options;
+  await page.goto(url, { waitUntil, timeout: navigationTimeoutMs });
   const reports: PageAuditReport[] = [];
   for (const vp of viewports) {
     reports.push(
       await auditPage(page, vp, {
-        ...options,
-        checkLatch: options.checkLatch ?? vp.fontScale === 1,
+        ...pageOpts,
+        checkLatch: pageOpts.checkLatch ?? vp.fontScale === 1,
       }),
     );
   }

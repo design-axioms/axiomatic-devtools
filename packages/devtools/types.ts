@@ -84,6 +84,13 @@ export interface ZoomReadinessReport {
 
 export interface EngineAuditOptions {
   /**
+   * Include `@design-axioms/interaction` static in-page checks (default: `true`).
+   * Runs inside `runEngineAudit()` so both Playwright runs and the live
+   * `<axm-devtools>` overlay highlight exact interaction violations without
+   * double-injecting a second browser bundle.
+   */
+  readonly interaction?: boolean;
+  /**
    * Opt-in activation for nightly experimental checks.
    * - `false` / omitted (default): run only stable checks.
    * - `true`: run all experimental checks compiled into this channel.
@@ -129,29 +136,55 @@ export function attachElementRef<T extends object>(
   return target;
 }
 
-/** Builds a concise, human-readable CSS selector for an element. */
+function escapeSelectorIdent(value: string): string {
+  if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
+    return CSS.escape(value);
+  }
+  return value.replace(/[^a-zA-Z0-9_-]/g, "\\$&");
+}
+
+function escapeSelectorAttrValue(value: string): string {
+  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+
+/** Builds a concise, valid CSS selector for an element. */
 export function describeElement(el: Element): string {
   const tag = el.tagName.toLowerCase();
-  if (el.id) return `${tag}#${el.id}`;
+  if (el.id) return `${tag}#${escapeSelectorIdent(el.id)}`;
   const classes = Array.from(el.classList)
     .filter((c) => !c.startsWith("s-") && !c.startsWith("svelte-"))
-    .slice(0, 2);
+    .slice(0, 2)
+    .map(escapeSelectorIdent);
   const axm = el.getAttribute("data-axm");
   const base = classes.length > 0 ? `${tag}.${classes.join(".")}` : tag;
-  return axm ? `${base}[data-axm="${axm}"]` : base;
+  return axm ? `${base}[data-axm="${escapeSelectorAttrValue(axm)}"]` : base;
 }
 
 export function isElementVisible(
   el: Element,
   style: CSSStyleDeclaration = getComputedStyle(el),
 ): boolean {
-  if (el.tagName === "AXM-DEVTOOLS") return false;
-  if (style.display === "none" || style.visibility === "hidden") return false;
-  if (el.hasAttribute("hidden") || el.hasAttribute("data-axm-mechanical")) {
+  if (
+    el.tagName === "AXM-DEVTOOLS" ||
+    el.hasAttribute("hidden") ||
+    el.hasAttribute("data-axm-mechanical") ||
+    el.closest("axm-devtools, [data-axm-mechanical]") !== null
+  ) {
     return false;
   }
+  if (style.display === "none" || style.visibility === "hidden") return false;
   const closedDetails = el.closest("details:not([open])");
   if (closedDetails && el.closest("summary") === null) return false;
+  if (typeof el.checkVisibility === "function") {
+    if (
+      !el.checkVisibility({
+        checkOpacity: false,
+        checkVisibilityCSS: true,
+      })
+    ) {
+      return false;
+    }
+  }
   const rect = el.getBoundingClientRect();
   return rect.width > 0 || rect.height > 0;
 }
