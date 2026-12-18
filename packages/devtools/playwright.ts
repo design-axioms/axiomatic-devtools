@@ -118,9 +118,11 @@ function layoutSignature(groups: readonly LayoutGroupSnapshot[]): string {
 }
 
 /**
- * Waits for web fonts, the expected viewport width, and two consecutive stable
- * animation frames (with a bounded fallback for rAF-throttled headless tabs) so
- * ResizeObserver and layout updates settle without arbitrary fixed sleeps.
+ * Waits for web fonts, the expected viewport width, any finite responsive CSS
+ * transitions triggered by the resize, and two consecutive stable animation
+ * frames (with bounded fallbacks for rAF-throttled headless tabs or long
+ * transitions) so ResizeObserver and layout updates settle without arbitrary
+ * fixed sleeps.
  */
 async function waitForLayoutSettled(
   page: Page,
@@ -133,6 +135,45 @@ async function waitForLayoutSettled(
         new Promise<void>((r) => setTimeout(r, 1500)),
       ]);
     }
+
+    const waitFrame = () =>
+      new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(finish, 60);
+        requestAnimationFrame(finish);
+      });
+
+    // Let the resize trigger any responsive CSS transitions before inspecting them.
+    await waitFrame();
+
+    if (typeof document.getAnimations === "function") {
+      const finiteTransitions = document.getAnimations().filter((anim) => {
+        if (
+          typeof CSSTransition !== "undefined" &&
+          !(anim instanceof CSSTransition)
+        ) {
+          return false;
+        }
+        const timing = anim.effect?.getComputedTiming();
+        const endTime = timing?.endTime;
+        return (
+          typeof endTime === "number" && Number.isFinite(endTime) && endTime > 0
+        );
+      });
+      if (finiteTransitions.length > 0) {
+        await Promise.race([
+          Promise.allSettled(finiteTransitions.map((a) => a.finished)),
+          new Promise<void>((r) => setTimeout(r, 500)),
+        ]);
+      }
+    }
+
     await new Promise<void>((resolve) => {
       let done = false;
       let stableFrames = 0;
@@ -151,7 +192,7 @@ async function waitForLayoutSettled(
               `${g.getAttribute("data-axm-arrangement") ?? ""}|${g.getAttribute("data-axm-columns") ?? ""}|${g.getAttribute("data-axm-pairs-layout") ?? ""}`,
           )
           .join(";");
-        return `${window.innerWidth}x${window.innerHeight}|${document.documentElement.scrollWidth}|${groups}`;
+        return `${window.innerWidth}x${window.innerHeight}|${document.documentElement.scrollWidth}|${document.documentElement.scrollHeight}|${groups}`;
       };
       const step = () => {
         if (done) return;

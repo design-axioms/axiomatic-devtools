@@ -293,4 +293,55 @@ describe("@design-axioms/devtools v0 engine", () => {
       ancestorSelector: "button#outer-btn",
     });
   });
+
+  it("keeps rendered [inert] subtrees in layout telemetry and waits for responsive CSS transitions before auditing", async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 1024, height: 600 },
+      });
+      await page.setContent(`<!doctype html>
+        <html>
+          <head>
+            <style>
+              body { margin: 0; font-size: 1rem; }
+              .btn { width: 12px; height: 12px; padding: 0; border: 0; transition: width 150ms linear, height 150ms linear; }
+              @media (max-width: 600px) {
+                .btn { width: 44px; height: 44px; }
+              }
+            </style>
+          </head>
+          <body>
+            <main inert data-axm="Stack" id="bg-stack">
+              <div>Background A</div>
+              <div>Background B</div>
+            </main>
+            <div style="display:flex;gap:16px;margin-top:20px">
+              <button id="t1" class="btn" type="button">One</button>
+              <button id="t2" class="btn" type="button">Two</button>
+            </div>
+          </body>
+        </html>`);
+
+      const report = await auditPage(
+        page,
+        { name: "mobile-390", width: 390, height: 600, fontScale: 1 },
+        { interaction: true, checkLatch: false },
+      );
+
+      assert.ok(
+        report.engine.layoutGroups.some((g) => g.selector === "main#bg-stack"),
+        "rendered [inert] layout groups must remain visible to layout telemetry",
+      );
+      assert.equal(
+        report.findings.some(
+          (f) => f.rule === "interaction.target-size-minimum",
+        ),
+        false,
+        "auditPage should wait for responsive CSS transitions to settle at 44x44px before auditing target sizes",
+      );
+    } finally {
+      await browser.close();
+    }
+  });
 });
