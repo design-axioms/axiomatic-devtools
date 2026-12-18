@@ -1,6 +1,6 @@
 {
   "name": "@design-axioms/features",
-  "version": "0.1.0-alpha.4",
+  "version": "0.1.0-alpha.5",
   "description": "Zero-runtime-dependency feature manifest schema, validator, and build-time channel compiler for Axiomatic packages.",
   "keywords": [
     "axiomatic",

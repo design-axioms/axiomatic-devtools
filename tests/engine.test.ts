@@ -134,9 +134,10 @@ describe("@design-axioms/devtools v0 engine", () => {
           (f) =>
             f.check === "interaction" &&
             f.rule === "interaction.no-nested-interactive" &&
+            f.selector === "a#nested-link" &&
             f.severity === "error",
         ),
-        `expected interaction.no-nested-interactive error, got ${JSON.stringify(report.findings)}`,
+        `expected interaction.no-nested-interactive error on a#nested-link, got ${JSON.stringify(report.findings)}`,
       );
       assert.ok(
         report.findings.some(

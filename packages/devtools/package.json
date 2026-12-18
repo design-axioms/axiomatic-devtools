@@ -1,6 +1,6 @@
 {
   "name": "@design-axioms/devtools",
-  "version": "0.1.0-alpha.4",
+  "version": "0.1.0-alpha.5",
   "description": "Cross-pillar audit engine, Playwright runner, and CLI for Axiomatic (Color, Layout, Interaction).",
   "keywords": [
     "axiomatic",
@@ -53,7 +53,7 @@
     "build:nightly": "AXM_CHANNEL=nightly node build.ts"
   },
   "dependencies": {
-    "@design-axioms/interaction": "0.1.0-alpha.4"
+    "@design-axioms/interaction": "0.1.0-alpha.5"
   },
   "peerDependencies": {
     "@playwright/test": ">=1.40.0"
