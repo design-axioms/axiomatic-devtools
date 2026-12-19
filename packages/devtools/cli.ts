@@ -91,7 +91,7 @@ async function main(): Promise<void> {
     const result = await auditUrl(page, url, DEFAULT_VIEWPORTS, {
       interaction,
       checkLatch,
-      experimental,
+      ...(experimental !== undefined ? { experimental } : {}),
       ...(waitUntil ? { waitUntil } : {}),
     });
 

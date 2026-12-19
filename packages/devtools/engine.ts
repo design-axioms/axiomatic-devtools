@@ -660,7 +660,7 @@ export function runEngineAudit(
         if (!matchesRequestedExperimental(check, expRequested)) {
           checkStatuses.push({
             check: check.id,
-            feature: check.feature,
+            ...(check.feature ? { feature: check.feature } : {}),
             status: "skipped",
           });
           continue;
@@ -670,7 +670,7 @@ export function runEngineAudit(
         findings.push(...check.run(doc));
         checkStatuses.push({
           check: check.id,
-          feature: check.feature,
+          ...(check.feature ? { feature: check.feature } : {}),
           status: "complete",
         });
       }

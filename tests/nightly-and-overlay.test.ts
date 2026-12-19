@@ -13,8 +13,10 @@ async function mountOverlay(page: Page) {
     write: false,
     globalName: "overlay",
   });
+  const output = bundle.outputFiles[0];
+  assert.ok(output, "overlay bundle should emit an output file");
   await page.addScriptTag({
-    content: `${bundle.outputFiles[0].text}\noverlay.mountAxiomaticDevtools();`,
+    content: `${output.text}\noverlay.mountAxiomaticDevtools();`,
   });
   return page.locator("axm-devtools");
 }

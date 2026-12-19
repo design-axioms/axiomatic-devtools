@@ -214,11 +214,12 @@ export function checkOpticalGrouping(
   for (const inner of candidates) {
     const innerItems = visibleChildren(inner);
     if (innerItems.length < 2) continue;
+    const first = innerItems[0];
+    const second = innerItems[1];
+    const last = innerItems[innerItems.length - 1];
+    if (!first || !second || !last) continue;
     // Only evaluate dense interactive row groups (skip general prose/card layouts).
-    if (
-      !containsInteractiveRow(innerItems[0]) ||
-      !containsInteractiveRow(innerItems[1])
-    ) {
+    if (!containsInteractiveRow(first) || !containsInteractiveRow(second)) {
       continue;
     }
 
@@ -229,10 +230,6 @@ export function checkOpticalGrouping(
     const idx = siblings.indexOf(inner);
     const nextSibling = idx >= 0 ? siblings[idx + 1] : undefined;
     if (!nextSibling) continue;
-
-    const first = innerItems[0];
-    const second = innerItems[1];
-    const last = innerItems[innerItems.length - 1];
 
     const firstInk = inkBounds(first);
     const secondInk = inkBounds(second);
