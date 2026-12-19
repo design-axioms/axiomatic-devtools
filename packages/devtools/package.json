@@ -39,10 +39,12 @@
       "types": "./dist/overlay.d.ts",
       "import": "./dist/overlay.js"
     },
-    "./engine.iife.js": "./dist/engine.iife.js"
+    "./engine.iife.js": "./dist/engine.iife.js",
+    "./features.json": "./features.json"
   },
   "files": [
-    "dist/"
+    "dist/",
+    "features.json"
   ],
   "publishConfig": {
     "access": "public",

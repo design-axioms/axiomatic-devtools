@@ -13,7 +13,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import type { Page } from "@playwright/test";
+import type { CDPSession, Page } from "@playwright/test";
 import type {
   CheckStatus,
   DevtoolsFinding,
@@ -22,18 +22,28 @@ import type {
   LayoutGroupSnapshot,
 } from "./engine.ts";
 
+export type PointerRegime = "fine" | "coarse";
+
 export interface ViewportSpec {
   readonly name: string;
   readonly width: number;
   readonly height: number;
   readonly fontScale?: number;
+  /** Pointer capability emulated for this viewport (`"coarse"` emulates mobile touch on Chromium). */
+  readonly pointer?: PointerRegime;
 }
 
 export const DEFAULT_VIEWPORTS: readonly ViewportSpec[] = [
   { name: "desktop-1440", width: 1440, height: 900, fontScale: 1 },
   { name: "split-1024", width: 1024, height: 900, fontScale: 1 },
   { name: "tablet-768", width: 768, height: 1024, fontScale: 1 },
-  { name: "mobile-390", width: 390, height: 844, fontScale: 1 },
+  {
+    name: "mobile-390",
+    width: 390,
+    height: 844,
+    fontScale: 1,
+    pointer: "coarse",
+  },
   { name: "zoom200-1440", width: 1440, height: 900, fontScale: 2 },
 ];
 
@@ -227,11 +237,41 @@ export async function auditPage(
   };
   page.on("pageerror", onError);
 
+  let coarseCdp: CDPSession | undefined;
+  const applyViewport = async (
+    width: number,
+    height: number,
+  ): Promise<void> => {
+    await page.setViewportSize({ width, height });
+    if (coarseCdp) {
+      await coarseCdp.send("Emulation.setDeviceMetricsOverride", {
+        width,
+        height,
+        deviceScaleFactor: 1,
+        mobile: true,
+      });
+    }
+  };
+
   try {
-    await page.setViewportSize({
-      width: viewport.width,
-      height: viewport.height,
-    });
+    if (viewport.pointer === "coarse") {
+      try {
+        coarseCdp = await page.context().newCDPSession(page);
+        await coarseCdp.send("Emulation.setTouchEmulationEnabled", {
+          enabled: true,
+          maxTouchPoints: 5,
+        });
+        await coarseCdp.send("Emulation.setEmitTouchEventsForMouse", {
+          enabled: true,
+          configuration: "mobile",
+        });
+      } catch {
+        // Non-Chromium engines do not expose CDP sessions; fall back gracefully.
+        coarseCdp = undefined;
+      }
+    }
+
+    await applyViewport(viewport.width, viewport.height);
     const fontScale = options.fontScale ?? viewport.fontScale ?? 1;
     await page.evaluate((scale) => {
       const id = "__axm_devtools_font_scale";
@@ -270,15 +310,9 @@ export async function auditPage(
     if (options.checkLatch && engine.layoutGroups.length > 0) {
       const baselineSig = layoutSignature(engine.layoutGroups);
       const probeWidth = viewport.width >= 1000 ? 390 : 1440;
-      await page.setViewportSize({
-        width: probeWidth,
-        height: viewport.height,
-      });
+      await applyViewport(probeWidth, viewport.height);
       await waitForLayoutSettled(page, probeWidth);
-      await page.setViewportSize({
-        width: viewport.width,
-        height: viewport.height,
-      });
+      await applyViewport(viewport.width, viewport.height);
       await waitForLayoutSettled(page, viewport.width);
       const afterSweep = await page.evaluate(() =>
         window.__axmDevtools!.runEngineAudit(document, { interaction: false }),
@@ -343,6 +377,20 @@ export async function auditPage(
       checkStatuses,
     };
   } finally {
+    if (coarseCdp) {
+      try {
+        await coarseCdp.send("Emulation.clearDeviceMetricsOverride");
+        await coarseCdp.send("Emulation.setTouchEmulationEnabled", {
+          enabled: false,
+        });
+        await coarseCdp.send("Emulation.setEmitTouchEventsForMouse", {
+          enabled: false,
+        });
+      } catch {
+        // Ignore cleanup errors if the page or context already closed.
+      }
+      await coarseCdp.detach().catch(() => {});
+    }
     page.off("pageerror", onError);
   }
 }

@@ -1,17 +1,10 @@
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import {
   activeExperimentalEntries,
   esbuildDefines,
-  generateFeaturesModule,
   loadManifest,
   type BuildChannel,
 } from "../features/index.ts";
@@ -34,17 +27,10 @@ const defineFlags = Object.entries(defines).flatMap(([k, v]) => [
 rmSync(distDir, { recursive: true, force: true });
 mkdirSync(distDir, { recursive: true });
 
-// 1. Emit channel-specific typed constants module
-writeFileSync(
-  join(distDir, "features.generated.ts"),
-  generateFeaturesModule(manifest, channel),
-  "utf8",
-);
-
 const esbuildBin = join(here, "..", "..", "node_modules", ".bin", "esbuild");
 const tscBin = join(here, "..", "..", "node_modules", ".bin", "tsc");
 
-// 2. Emit declarations via tsc
+// 1. Emit declarations via tsc
 execFileSync(tscBin, ["-p", join(here, "tsconfig.json")], {
   cwd: here,
   stdio: "inherit",

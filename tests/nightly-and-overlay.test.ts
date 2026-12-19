@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { chromium, type Page } from "@playwright/test";
 import { buildSync } from "esbuild";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { auditPage } from "../packages/devtools/playwright.ts";
 
@@ -120,22 +120,47 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
   });
 
   it("physically excludes nightly checks from stable bundles and runs them end-to-end through auditPage and <axm-devtools> on nightly", async () => {
-    const engineIife = readFileSync(
-      join(process.cwd(), "packages/devtools/dist/engine.iife.js"),
-      "utf8",
+    const distDir = join(process.cwd(), "packages/devtools/dist");
+    assert.equal(
+      existsSync(join(distDir, "features.generated.ts")),
+      false,
+      "unused dist/features.generated.ts must not be emitted",
     );
+    const pkg = JSON.parse(
+      readFileSync(
+        join(process.cwd(), "packages/devtools/package.json"),
+        "utf8",
+      ),
+    ) as { exports?: Record<string, unknown>; files?: string[] };
+    assert.equal(pkg.exports?.["./features.json"], "./features.json");
+    assert.ok(pkg.files?.includes("features.json"));
+
+    const collectFiles = (dir: string): string[] =>
+      readdirSync(dir).flatMap((name) => {
+        const full = join(dir, name);
+        return statSync(full).isDirectory() ? collectFiles(full) : [full];
+      });
+
     const isNightly = process.env.AXM_CHANNEL === "nightly";
     if (!isNightly) {
-      assert.equal(
-        engineIife.includes("AXM_DEVTOOLS_STICKY_VIEWPORT"),
-        false,
-        "stable engine.iife.js must physically strip nightly feature flags and checks",
-      );
-      assert.equal(
-        engineIife.includes("AXM_DEVTOOLS_OPTICAL_GROUPING"),
-        false,
-        "stable engine.iife.js must physically strip optical-grouping",
-      );
+      const forbiddenTokens = [
+        "sticky-viewport",
+        "sibling-coherence",
+        "optical-grouping",
+        "AXM_DEVTOOLS_STICKY_VIEWPORT",
+        "AXM_DEVTOOLS_SIBLING_COHERENCE",
+        "AXM_DEVTOOLS_OPTICAL_GROUPING",
+      ];
+      for (const file of collectFiles(distDir)) {
+        const text = readFileSync(file, "utf8");
+        for (const token of forbiddenTokens) {
+          assert.equal(
+            text.includes(token),
+            false,
+            `stable build artifact ${file} must not leak nightly token "${token}"`,
+          );
+        }
+      }
     }
 
     const browser = await chromium.launch({ headless: true });

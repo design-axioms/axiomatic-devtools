@@ -22,8 +22,8 @@ export type StableCheckId =
   | "resize-observer-loop"
   | "interaction";
 
-export type ExperimentalCheckId =
-  "sticky-viewport" | "sibling-coherence" | "optical-grouping";
+/** Open string union for nightly experimental check IDs without leaking nightly-only names into stable `.d.ts`. */
+export type ExperimentalCheckId = string & {};
 
 export type CheckId = StableCheckId | ExperimentalCheckId;
 
@@ -95,7 +95,7 @@ export interface EngineAuditOptions {
    * - `false` / omitted (default): run only stable checks.
    * - `true`: run all experimental checks compiled into this channel.
    * - `readonly string[]`: run only the named experimental checks (by check id
-   *   like `"optical-grouping"` or canonical flag like `"AXM_DEVTOOLS_OPTICAL_GROUPING"`).
+   *   or canonical `AXM_DEVTOOLS_*` feature flag name).
    *
    * On `stable` builds, experimental checks are physically stripped at build
    * time; requesting them records `CheckStatus` `"unsupported"` instead of
