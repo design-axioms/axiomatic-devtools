@@ -488,8 +488,10 @@ export class AxiomaticDevtoolsElement extends BaseElement {
     const sizes = tags.map((tag) => tag.getBoundingClientRect());
     const placed: DOMRect[] = [];
     tags.forEach((tag, i) => {
-      const { rect } = boxes[i];
+      const box = boxes[i];
       const size = sizes[i];
+      if (!box || !size) return;
+      const { rect } = box;
       size.y = Math.max(0, rect.top < 24 ? rect.top : rect.top - size.height);
       size.x = Math.max(0, Math.min(rect.left, width - size.width));
       for (const other of placed) {
@@ -562,7 +564,7 @@ export class AxiomaticDevtoolsElement extends BaseElement {
         const target: HighlightTarget = {
           index: i,
           selector: f.selector,
-          element: f.element,
+          ...(f.element ? { element: f.element } : {}),
           label: `${f.check} · ${f.selector}`,
           tone: f.severity,
         };
@@ -593,7 +595,7 @@ export class AxiomaticDevtoolsElement extends BaseElement {
             {
               index: i,
               selector: g.selector,
-              element: g.element,
+              ...(g.element ? { element: g.element } : {}),
               label,
               tone: "group",
             },
