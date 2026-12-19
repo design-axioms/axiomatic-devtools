@@ -1,0 +1,35 @@
+{
+  "solution": {
+    "@design-axioms/devtools": {
+      "impact": "minor",
+      "oldVersion": "0.1.0-alpha.5",
+      "newVersion": "0.1.0-alpha.6",
+      "tagName": "alpha",
+      "constraints": [
+        {
+          "impact": "minor",
+          "reason": "Appears in changelog section :rocket: Enhancement"
+        },
+        {
+          "impact": "patch",
+          "reason": "Appears in changelog section :house: Internal"
+        }
+      ],
+      "pkgJSONPath": "./packages/devtools/package.json"
+    },
+    "@design-axioms/features": {
+      "impact": "patch",
+      "oldVersion": "0.1.0-alpha.5",
+      "newVersion": "0.1.0-alpha.6",
+      "tagName": "alpha",
+      "constraints": [
+        {
+          "impact": "patch",
+          "reason": "Appears in changelog section :house: Internal"
+        }
+      ],
+      "pkgJSONPath": "./packages/features/package.json"
+    }
+  },
+  "description": "## Release (2026-12-19)\n\n* @design-axioms/devtools 0.1.0-alpha.6 (minor)\n* @design-axioms/features 0.1.0-alpha.6 (patch)\n\n#### :rocket: Enhancement\n* `@design-axioms/devtools`\n  * [#15](https://github.com/design-axioms/axiomatic-devtools/pull/15) Emulate coarse pointer on mobile audits, export features.json, and keep stable declarations clean ([@wycats](https://github.com/wycats))\n\n#### :house: Internal\n* `@design-axioms/devtools`\n  * [#16](https://github.com/design-axioms/axiomatic-devtools/pull/16) Update @design-axioms/interaction to 0.1.0-alpha.6 ([@wycats](https://github.com/wycats))\n* `@design-axioms/devtools`, `@design-axioms/features`\n  * [#13](https://github.com/design-axioms/axiomatic-devtools/pull/13) Adopt release-plan for stable/alpha releases ([@wycats](https://github.com/wycats))\n\n#### Committers: 1\n- Yehuda Katz ([@wycats](https://github.com/wycats))\n"
+}
