@@ -2,7 +2,11 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 import { mapInteractionSnapshot } from "../packages/devtools/engine.ts";
-import { auditPage, auditUrl } from "../packages/devtools/playwright.ts";
+import {
+  auditPage,
+  auditUrl,
+  DEFAULT_VIEWPORTS,
+} from "../packages/devtools/playwright.ts";
 
 describe("@design-axioms/devtools v0 engine", () => {
   it("detects document overflow, container overflow, fixed px fonts, and open gap inversions", async () => {
@@ -340,6 +344,83 @@ describe("@design-axioms/devtools v0 engine", () => {
         ),
         false,
         "auditPage should wait for responsive CSS transitions to settle at 44x44px before auditing target sizes",
+      );
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it("emulates @media (pointer: coarse) for mobile-390 and restores fine pointer after auditPage", async () => {
+    const mobile = DEFAULT_VIEWPORTS.find((v) => v.name === "mobile-390");
+    assert.equal(mobile?.pointer, "coarse");
+
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 1024, height: 600 },
+      });
+      await page.setContent(`<!doctype html>
+        <html>
+          <head>
+            <style>
+              body { margin: 0; font-size: 1rem; }
+              .probe { width: 200px; height: 24px; border: 0; padding: 0; display: block; }
+              .coarse-only { display: none; }
+              @media (pointer: coarse) {
+                .probe { width: 44px; height: 44px; }
+                .coarse-only { display: block; }
+              }
+            </style>
+          </head>
+          <body>
+            <div data-axm="Stack" style="display:flex;flex-direction:column;row-gap:8px">
+              <button id="p1" class="probe" type="button">Row 1</button>
+              <button id="p2" class="probe" type="button">Row 2</button>
+              <div id="coarse-marker" class="coarse-only" data-axm="Shelf">Coarse active</div>
+            </div>
+          </body>
+        </html>`);
+
+      assert.equal(
+        await page.evaluate(
+          () => window.matchMedia("(pointer: coarse)").matches,
+        ),
+        false,
+      );
+
+      const coarseReport = await auditPage(
+        page,
+        {
+          name: "mobile-390",
+          width: 390,
+          height: 844,
+          fontScale: 1,
+          pointer: "coarse",
+        },
+        { interaction: true, checkLatch: true },
+      );
+
+      assert.ok(
+        coarseReport.engine.layoutGroups.some(
+          (g) => g.selector === "div#coarse-marker",
+        ),
+        "expected @media (pointer: coarse) rules to activate during coarse-pointer auditPage",
+      );
+      assert.equal(
+        coarseReport.findings.some(
+          (f) => f.rule === "interaction.target-size-minimum",
+        ),
+        false,
+        "44x44px coarse-expanded buttons should pass interaction target checks",
+      );
+
+      // Coarse pointer emulation must be cleanly restored after auditPage returns.
+      assert.equal(
+        await page.evaluate(
+          () => window.matchMedia("(pointer: coarse)").matches,
+        ),
+        false,
+        "expected pointer regime to return to fine after auditPage finishes",
       );
     } finally {
       await browser.close();

@@ -105,7 +105,7 @@ async function main(): Promise<void> {
         const warns = r.findings.filter((f) => f.severity === "warning").length;
         const status = errs > 0 ? "FAIL" : warns > 0 ? "WARN" : "PASS";
         console.log(
-          `[${status}] ${r.viewport.name} (${r.viewport.width}x${r.viewport.height}, scale=${r.viewport.fontScale ?? 1}x) · body=${r.engine.zoomReadiness.bodyFontSizePx}px · overflow=${r.engine.documentOverflowPx}px · groups=${r.engine.layoutGroups.length} · errors=${errs} warnings=${warns}`,
+          `[${status}] ${r.viewport.name} (${r.viewport.width}x${r.viewport.height}, scale=${r.viewport.fontScale ?? 1}x${r.viewport.pointer === "coarse" ? ", coarse" : ""}) · body=${r.engine.zoomReadiness.bodyFontSizePx}px · overflow=${r.engine.documentOverflowPx}px · groups=${r.engine.layoutGroups.length} · errors=${errs} warnings=${warns}`,
         );
         for (const f of r.findings.slice(0, 8)) {
           const tag = f.feature
