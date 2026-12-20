@@ -1,5 +1,24 @@
 # Changelog
 
+## Release (2026-12-20)
+
+* @design-axioms/devtools 0.1.0-alpha.7 (minor)
+
+#### :rocket: Enhancement
+* `@design-axioms/devtools`
+  * [#19](https://github.com/design-axioms/axiomatic-devtools/pull/19) Graduate sibling-coherence to stable and add nightly forced-colors-state check ([@wycats](https://github.com/wycats))
+
+#### :bug: Bug Fix
+* `@design-axioms/devtools`
+  * [#20](https://github.com/design-axioms/axiomatic-devtools/pull/20) Bump @design-axioms/interaction to 0.1.0-alpha.7 ([@wycats](https://github.com/wycats))
+
+#### :house: Internal
+* `@design-axioms/devtools`
+  * [#17](https://github.com/design-axioms/axiomatic-devtools/pull/17) Satisfy exactOptionalPropertyTypes and noUncheckedIndexedAccess ([@wycats](https://github.com/wycats))
+
+#### Committers: 1
+- Yehuda Katz ([@wycats](https://github.com/wycats))
+
 ## Release (2026-12-19)
 
 * @design-axioms/devtools 0.1.0-alpha.6 (minor)
