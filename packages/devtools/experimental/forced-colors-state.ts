@@ -105,6 +105,19 @@ function hasVisibleBoundary(el: Element): boolean {
   return false;
 }
 
+function pseudoCueSignature(
+  el: Element,
+  pseudo: "::before" | "::after",
+): string {
+  const ps = getComputedStyle(el, pseudo);
+  if (ps.content === "none" || ps.content === "") return "none";
+  const borders = visibleBorderSides(ps).join(",");
+  const outline = hasVisibleOutline(ps)
+    ? `${Math.round(parseFloat(ps.outlineWidth))}px:${ps.outlineStyle}:${ps.outlineColor}`
+    : "none";
+  return `b=${borders || "none"};o=${outline};bg=${ps.backgroundColor}`;
+}
+
 function visualStateSignature(el: Element): string {
   const style = getComputedStyle(el);
   const borders = visibleBorderSides(style).join(",");
@@ -118,6 +131,8 @@ function visualStateSignature(el: Element): string {
     `o=${outline}`,
     `fw=${style.fontWeight}`,
     `td=${style.textDecorationLine}`,
+    `before=${pseudoCueSignature(el, "::before")}`,
+    `after=${pseudoCueSignature(el, "::after")}`,
   ].join("|");
 }
 
@@ -126,9 +141,17 @@ function isNativeToggleInput(el: Element): boolean {
   if (tag === "option") return true;
   if (tag === "input") {
     const type = (el.getAttribute("type") ?? "").toLowerCase();
-    return type === "checkbox" || type === "radio";
+    if (type !== "checkbox" && type !== "radio") return false;
+    const appearance = getComputedStyle(el).appearance;
+    return appearance !== "none";
   }
   return false;
+}
+
+function isDisabledControl(el: Element): boolean {
+  return (
+    el.hasAttribute("disabled") || el.getAttribute("aria-disabled") === "true"
+  );
 }
 
 /**
@@ -244,15 +267,16 @@ export function checkForcedColorsState(
           child !== active &&
           child.getAttribute(attr) === "false" &&
           isElementVisible(child) &&
-          !isNativeToggleInput(child),
+          !isNativeToggleInput(child) &&
+          !isDisabledControl(child),
       );
       if (inactivePeers.length === 0) continue;
 
       const activeSig = visualStateSignature(active);
-      const allPeersMatch = inactivePeers.every(
+      const matchingPeers = inactivePeers.filter(
         (peer) => visualStateSignature(peer) === activeSig,
       );
-      if (allPeersMatch) {
+      if (matchingPeers.length > 0) {
         findings.push(
           attachElementRef(
             {
@@ -263,11 +287,11 @@ export function checkForcedColorsState(
               severity: "warning",
               confidence: "heuristic",
               selector: describeElement(active),
-              message: `Active control ${describeElement(active)} (${attr}="true") is visually indistinguishable from ${inactivePeers.length} inactive peer(s) under forced-colors: active.`,
+              message: `Active control ${describeElement(active)} (${attr}="true") is visually indistinguishable from ${matchingPeers.length} inactive peer(s) under forced-colors: active.`,
               evidence: {
                 kind: "active-state-indistinguishable",
                 borderSignature: activeSig,
-                peerCount: inactivePeers.length,
+                peerCount: matchingPeers.length,
               },
             },
             active,
