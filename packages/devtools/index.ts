@@ -4,6 +4,7 @@ export {
   checkInteraction,
   checkLayoutAndGaps,
   checkOverflow,
+  checkSiblingCoherence,
   checkZoomReadiness,
   describeElement,
   isElementVisible,
@@ -19,6 +20,8 @@ export {
   type InPageCheck,
   type LayoutGroupSnapshot,
   type Severity,
+  type SiblingCoherenceEvidence,
+  type SiblingCoherenceFinding,
   type StableCheckId,
   type ZoomReadinessReport,
 } from "./engine.ts";

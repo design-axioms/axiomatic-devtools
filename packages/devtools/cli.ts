@@ -9,19 +9,21 @@ function printHelp(): void {
   console.log(`axm-devtools — Cross-pillar audit CLI for Axiomatic
 
 Usage:
-  axm-devtools audit <url> [--json] [--no-interaction] [--no-latch] [--wait-until=load|domcontentloaded|networkidle|commit] [--experimental[=a,b]]
+  axm-devtools audit <url> [--json] [--no-interaction] [--no-latch] [--forced-colors] [--wait-until=load|domcontentloaded|networkidle|commit] [--experimental[=a,b]]
 
 Checks (stable):
   1. Document + container-level horizontal overflow attribution
   2. Zoom readiness (px vs rem rules + 200% root font-size scaling delta)
   3. Spacing Algebra gap provenance (inner > outer) + live Layout telemetry
-  4. Path-independence latch & ResizeObserver loop detection
-  5. Unified @design-axioms/interaction visible-only audit pass
+  4. Sibling Switcher coherence (divergent row vs column peer arrangements)
+  5. Path-independence latch & ResizeObserver loop detection
+  6. Unified @design-axioms/interaction visible-only audit pass
 
 Options:
   --json                       Emit full JSON report (including checkStatuses)
   --no-interaction             Skip @design-axioms/interaction pass
   --no-latch                   Skip width-sweep path-independence latch check
+  --forced-colors              Emulate @media (forced-colors: active) during the audit
   --wait-until=<event>         Navigation readiness: load (default), domcontentloaded, networkidle, commit
   --experimental[=c1,c2]       Opt into nightly experimental checks (nightly builds only)
 `);
@@ -81,6 +83,7 @@ async function main(): Promise<void> {
   const asJson = args.includes("--json");
   const interaction = !args.includes("--no-interaction");
   const checkLatch = !args.includes("--no-latch");
+  const forcedColors = args.includes("--forced-colors");
   const experimental = parseExperimentalFlag(args);
   const waitUntil = parseWaitUntilFlag(args);
 
@@ -91,6 +94,7 @@ async function main(): Promise<void> {
     const result = await auditUrl(page, url, DEFAULT_VIEWPORTS, {
       interaction,
       checkLatch,
+      ...(forcedColors ? { forcedColors: true } : {}),
       ...(experimental !== undefined ? { experimental } : {}),
       ...(waitUntil ? { waitUntil } : {}),
     });

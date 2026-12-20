@@ -25,9 +25,11 @@ describe("@design-axioms/features manifest compiler", () => {
     const nightlyFlags = resolveChannelFlags(manifest, "nightly");
 
     assert.equal(stableFlags.AXM_DEVTOOLS_STICKY_VIEWPORT, false);
-    assert.equal(stableFlags.AXM_DEVTOOLS_SIBLING_COHERENCE, false);
+    assert.equal(stableFlags.AXM_DEVTOOLS_SIBLING_COHERENCE, true);
+    assert.equal(stableFlags.AXM_DEVTOOLS_FORCED_COLORS_STATE, false);
     assert.equal(nightlyFlags.AXM_DEVTOOLS_STICKY_VIEWPORT, true);
     assert.equal(nightlyFlags.AXM_DEVTOOLS_SIBLING_COHERENCE, true);
+    assert.equal(nightlyFlags.AXM_DEVTOOLS_FORCED_COLORS_STATE, true);
 
     assert.equal(activeExperimentalEntries(manifest, "stable").length, 0);
     assert.equal(activeExperimentalEntries(manifest, "nightly").length, 3);
@@ -89,13 +91,18 @@ describe("@design-axioms/features manifest compiler", () => {
     );
     assert.equal(
       existsSync(join(expDir, "sibling-coherence.js")),
-      isNightly,
-      `expected sibling-coherence.js presence to be ${isNightly}`,
+      false,
+      "graduated sibling-coherence must not be emitted in dist/experimental",
     );
     assert.equal(
       existsSync(join(expDir, "optical-grouping.js")),
       isNightly,
       `expected optical-grouping.js presence to be ${isNightly}`,
+    );
+    assert.equal(
+      existsSync(join(expDir, "forced-colors-state.js")),
+      isNightly,
+      `expected forced-colors-state.js presence to be ${isNightly}`,
     );
   });
 });
