@@ -147,11 +147,11 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
     if (!isNightly) {
       const forbiddenTokens = [
         "sticky-viewport",
-        "sibling-coherence",
         "optical-grouping",
+        "forced-colors-state",
         "AXM_DEVTOOLS_STICKY_VIEWPORT",
-        "AXM_DEVTOOLS_SIBLING_COHERENCE",
         "AXM_DEVTOOLS_OPTICAL_GROUPING",
+        "AXM_DEVTOOLS_FORCED_COLORS_STATE",
       ];
       for (const file of collectFiles(distDir)) {
         const text = readFileSync(file, "utf8");
@@ -213,6 +213,12 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
       if (!isNightly) {
         assert.equal(report.engine.channel, "stable");
         assert.ok(
+          report.findings.some(
+            (f) => f.rule === "sibling-coherence.mixed-switcher" && !f.feature,
+          ),
+          "graduated sibling-coherence must run by default on stable builds without a nightly feature badge",
+        );
+        assert.ok(
           report.checkStatuses.some((s) => s.status === "unsupported"),
           "stable build must report CheckStatus 'unsupported' when experimental checks are requested",
         );
@@ -243,9 +249,9 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
       );
       assert.ok(
         report.findings.some(
-          (f) => f.rule === "sibling-coherence.mixed-switcher",
+          (f) => f.rule === "sibling-coherence.mixed-switcher" && !f.feature,
         ),
-        "nightly auditPage should flag sibling-coherence.mixed-switcher",
+        "graduated sibling-coherence should run as a stable check on nightly too",
       );
       assert.ok(
         report.findings.some(
@@ -319,6 +325,116 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         report.findings.some((f) => f.check === "optical-grouping"),
         false,
         "2-edge 16px indent step should count as a non-proximity cue and produce 0 optical-grouping warnings",
+      );
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it("detects Forced-Colors state and control-boundary loss under forcedColors: true on nightly", async () => {
+    if (process.env.AXM_CHANNEL !== "nightly") return;
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 800, height: 600 },
+      });
+      await page.setContent(`<!doctype html>
+        <html>
+          <head>
+            <style>
+              body { margin: 16px; font: 14px/1.4 system-ui, sans-serif; }
+              .surface-spotlight { background: #111; color: #fff; border: 0; padding: 6px 12px; }
+              .bad-switch { display: inline-block; width: 32px; height: 18px; background: #666; border: 0; border-radius: 999px; }
+              .good-switch { display: inline-block; width: 32px; height: 18px; background: #666; border: 1px solid CanvasText; border-radius: 999px; }
+              .bad-seg button { background: #eee; color: #111; border: 0; padding: 6px 12px; }
+              .bad-seg button[aria-pressed="true"] { background: #111; color: #fff; }
+              .good-seg button { background: #eee; color: #111; border: 1px solid transparent; padding: 6px 12px; }
+              .good-seg button[aria-pressed="true"] { background: #111; color: #fff; border: 2px solid CanvasText; }
+            </style>
+          </head>
+          <body>
+            <div class="surface-spotlight" id="bad-spot">Spotlight</div>
+            <button role="switch" aria-checked="true" class="bad-switch" id="bad-sw" aria-label="Bad switch"></button>
+            <button role="switch" aria-checked="true" class="good-switch" id="good-sw" aria-label="Good switch"></button>
+            <div class="bad-seg">
+              <button type="button" id="bad-active" aria-pressed="true">Dark</button>
+              <button type="button" aria-pressed="false">Light</button>
+            </div>
+            <div class="good-seg">
+              <button type="button" id="good-active" aria-pressed="true">88%</button>
+              <button type="button" aria-pressed="false">84%</button>
+            </div>
+          </body>
+        </html>`);
+
+      // Without forcedColors emulation, the check emits zero findings.
+      const normalReport = await auditPage(
+        page,
+        { name: "desktop-800", width: 800, height: 600, fontScale: 1 },
+        {
+          interaction: false,
+          checkLatch: false,
+          experimental: ["forced-colors-state"],
+        },
+      );
+      assert.equal(
+        normalReport.findings.some((f) => f.check === "forced-colors-state"),
+        false,
+        "forced-colors-state should emit 0 findings when (forced-colors: active) is false",
+      );
+
+      // With forcedColors: true, catches all 3 boundary/state failures and restores forced-colors: none afterward.
+      const fcReport = await auditPage(
+        page,
+        { name: "desktop-800", width: 800, height: 600, fontScale: 1 },
+        {
+          interaction: false,
+          checkLatch: false,
+          forcedColors: true,
+          experimental: ["forced-colors-state"],
+        },
+      );
+      assert.ok(
+        fcReport.findings.some(
+          (f) =>
+            f.rule === "forced-colors.inverted-surface-border" &&
+            f.selector === "div#bad-spot",
+        ),
+        "should flag borderless .surface-spotlight under forced-colors",
+      );
+      assert.ok(
+        fcReport.findings.some(
+          (f) =>
+            f.rule === "forced-colors.switch-boundary" &&
+            f.selector === "button#bad-sw",
+        ),
+        "should flag borderless [role=switch] under forced-colors",
+      );
+      assert.equal(
+        fcReport.findings.some((f) => f.selector === "button#good-sw"),
+        false,
+        "should not flag bordered [role=switch]",
+      );
+      assert.ok(
+        fcReport.findings.some(
+          (f) =>
+            f.rule === "forced-colors.active-state-indistinguishable" &&
+            f.selector === "button#bad-active",
+        ),
+        "should flag active toggle indistinguishable from inactive peer under forced-colors",
+      );
+      assert.equal(
+        fcReport.findings.some((f) => f.selector === "button#good-active"),
+        false,
+        "should not flag active toggle with distinct forced-colors border",
+      );
+      const stillActive = await page.evaluate(
+        () => window.matchMedia("(forced-colors: active)").matches,
+      );
+      assert.equal(
+        stillActive,
+        false,
+        "auditPage must restore forced-colors: none in finally",
       );
     } finally {
       await browser.close();

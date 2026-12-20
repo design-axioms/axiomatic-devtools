@@ -31,6 +31,8 @@ export interface ViewportSpec {
   readonly fontScale?: number;
   /** Pointer capability emulated for this viewport (`"coarse"` emulates mobile touch on Chromium). */
   readonly pointer?: PointerRegime;
+  /** Emulate `@media (forced-colors: active)` during this viewport pass. */
+  readonly forcedColors?: boolean;
 }
 
 export const DEFAULT_VIEWPORTS: readonly ViewportSpec[] = [
@@ -57,6 +59,8 @@ export interface PageAuditOptions extends EngineAuditOptions {
   readonly checkLatch?: boolean;
   /** Font scale multiplier applied to `html` (default: 1). */
   readonly fontScale?: number;
+  /** Emulate `@media (forced-colors: active)` for this pass and restore `"none"` afterward. */
+  readonly forcedColors?: boolean;
 }
 
 export interface UrlAuditOptions extends Omit<PageAuditOptions, "fontScale"> {
@@ -238,6 +242,9 @@ export async function auditPage(
   page.on("pageerror", onError);
 
   let coarseCdp: CDPSession | undefined;
+  const emulateForcedColors = Boolean(
+    options.forcedColors ?? viewport.forcedColors,
+  );
   const applyViewport = async (
     width: number,
     height: number,
@@ -254,6 +261,9 @@ export async function auditPage(
   };
 
   try {
+    if (emulateForcedColors) {
+      await page.emulateMedia({ forcedColors: "active" });
+    }
     if (viewport.pointer === "coarse") {
       try {
         coarseCdp = await page.context().newCDPSession(page);
@@ -377,6 +387,9 @@ export async function auditPage(
       checkStatuses,
     };
   } finally {
+    if (emulateForcedColors) {
+      await page.emulateMedia({ forcedColors: "none" }).catch(() => {});
+    }
     if (coarseCdp) {
       try {
         await coarseCdp.send("Emulation.clearDeviceMetricsOverride");

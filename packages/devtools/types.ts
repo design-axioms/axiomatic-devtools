@@ -18,6 +18,7 @@ export type StableCheckId =
   | "overflow-container"
   | "zoom-readiness"
   | "gap-inversion"
+  | "sibling-coherence"
   | "layout-latch"
   | "resize-observer-loop"
   | "interaction";

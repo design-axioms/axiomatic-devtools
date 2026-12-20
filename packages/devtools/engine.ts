@@ -30,9 +30,16 @@ import {
   type LayoutGroupSnapshot,
   type ZoomReadinessReport,
 } from "./types.ts";
+import { checkSiblingCoherence } from "./sibling-coherence.ts";
 import { checkStickyViewport } from "./experimental/sticky-viewport.ts";
-import { checkSiblingCoherence } from "./experimental/sibling-coherence.ts";
 import { checkOpticalGrouping } from "./experimental/optical-grouping.ts";
+import { checkForcedColorsState } from "./experimental/forced-colors-state.ts";
+
+export {
+  checkSiblingCoherence,
+  type SiblingCoherenceEvidence,
+  type SiblingCoherenceFinding,
+} from "./sibling-coherence.ts";
 
 export {
   describeElement,
@@ -71,18 +78,18 @@ export function availableExperimentalChecks(): readonly InPageCheck[] {
       run: (doc) => checkStickyViewport(doc),
     });
   }
-  if (globalThis.__AXM_FEATURE_AXM_DEVTOOLS_SIBLING_COHERENCE) {
-    checks.push({
-      id: "sibling-coherence",
-      feature: "AXM_DEVTOOLS_SIBLING_COHERENCE",
-      run: (doc) => checkSiblingCoherence(doc),
-    });
-  }
   if (globalThis.__AXM_FEATURE_AXM_DEVTOOLS_OPTICAL_GROUPING) {
     checks.push({
       id: "optical-grouping",
       feature: "AXM_DEVTOOLS_OPTICAL_GROUPING",
       run: (doc) => checkOpticalGrouping(doc),
+    });
+  }
+  if (globalThis.__AXM_FEATURE_AXM_DEVTOOLS_FORCED_COLORS_STATE) {
+    checks.push({
+      id: "forced-colors-state",
+      feature: "AXM_DEVTOOLS_FORCED_COLORS_STATE",
+      run: (doc) => checkForcedColorsState(doc),
     });
   }
   return checks;
@@ -601,17 +608,20 @@ export function runEngineAudit(
   const overflow = checkOverflow(doc);
   const zoom = checkZoomReadiness(doc);
   const layout = checkLayoutAndGaps(doc);
+  const siblingCoherence = checkSiblingCoherence(doc);
 
   const findings: DevtoolsFinding[] = [
     ...overflow.findings,
     ...zoom.findings,
     ...layout.findings,
+    ...siblingCoherence,
   ];
   const checkStatuses: CheckStatus[] = [
     { check: "overflow-document", status: "complete" },
     { check: "overflow-container", status: "complete" },
     { check: "zoom-readiness", status: "complete" },
     { check: "gap-inversion", status: "complete" },
+    { check: "sibling-coherence", status: "complete" },
   ];
 
   if (options.interaction !== false) {

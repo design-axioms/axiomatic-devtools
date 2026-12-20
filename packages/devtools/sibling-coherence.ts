@@ -1,18 +1,16 @@
 /**
- * Nightly experimental check: Sibling Switcher coherence audit.
+ * Sibling Switcher coherence audit (graduated stable check).
  *
  * Detects repeated sibling items in a single list or Grid where peer
  * `data-axm="Switcher"` elements split across mixed `"row"` and `"column"`
- * arrangements (e.g. 1 of 6 delegate headers staying `row` while 5 flip to
- * `column`). Advisory confidence until cohort Switchers are evaluated.
- *
- * @experimental AXM_DEVTOOLS_SIBLING_COHERENCE
+ * arrangements (e.g. 5 of 6 delegate headers staying `row` while 1 flips to
+ * `column`).
  */
 import {
   attachElementRef,
   describeElement,
   type DevtoolsFinding,
-} from "../types.ts";
+} from "./types.ts";
 
 export interface SiblingCoherenceEvidence extends Record<string, unknown> {
   readonly totalSiblings: number;
@@ -27,8 +25,6 @@ export type SiblingCoherenceFinding = DevtoolsFinding<SiblingCoherenceEvidence>;
  * Scans list/grid containers (`ul`, `ol`, `[data-axm="Grid"]`, `[data-axm="Stack"]`)
  * with 3+ direct children and flags when matching peer `Switcher`s inside those
  * children diverge between `"row"` and `"column"`.
- *
- * @experimental AXM_DEVTOOLS_SIBLING_COHERENCE
  */
 export function checkSiblingCoherence(
   doc: Document = document,
@@ -76,9 +72,8 @@ export function checkSiblingCoherence(
               schemaVersion: 1,
               check: "sibling-coherence",
               rule: "sibling-coherence.mixed-switcher",
-              feature: "AXM_DEVTOOLS_SIBLING_COHERENCE",
               severity: "warning",
-              confidence: "heuristic",
+              confidence: "observed",
               selector: describeElement(container),
               message: `Sibling ${role} Switchers diverged inside ${describeElement(container)}: ${rowCount} in row, ${columnCount} in column.`,
               evidence: {

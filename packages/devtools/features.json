@@ -16,16 +16,13 @@
       "introduced": "0.1.0-nightly"
     },
     "AXM_DEVTOOLS_SIBLING_COHERENCE": {
-      "enabled": null,
-      "stage": "exploring",
+      "enabled": true,
+      "stage": "stable",
       "title": "Sibling Switcher and row-wrap coherence audit",
       "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/2",
-      "activation": "explicit",
-      "entries": {
-        "js": "./experimental/sibling-coherence"
-      },
+      "activation": "default",
       "docs": "experiments/sibling-coherence",
-      "introduced": "0.1.0-nightly"
+      "introduced": "0.1.0-alpha.7"
     },
     "AXM_DEVTOOLS_OPTICAL_GROUPING": {
       "enabled": null,
@@ -37,6 +34,18 @@
         "js": "./experimental/optical-grouping"
       },
       "docs": "experiments/optical-grouping",
+      "introduced": "0.1.0-nightly"
+    },
+    "AXM_DEVTOOLS_FORCED_COLORS_STATE": {
+      "enabled": null,
+      "stage": "exploring",
+      "title": "Forced-Colors active-state and control-boundary audit",
+      "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/7",
+      "activation": "explicit",
+      "entries": {
+        "js": "./experimental/forced-colors-state"
+      },
+      "docs": "experiments/forced-colors-state",
       "introduced": "0.1.0-nightly"
     },
     "AXM_DEVTOOLS_TRACK_MISMATCH": {
