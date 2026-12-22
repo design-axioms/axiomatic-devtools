@@ -9,6 +9,7 @@ export {
   describeElement,
   isElementVisible,
   runEngineAudit,
+  type BuildChannel,
   type CheckId,
   type CheckStatus,
   type CheckStatusKind,

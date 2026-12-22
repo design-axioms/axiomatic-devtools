@@ -2,28 +2,38 @@
  * `@design-axioms/features` — Zero-runtime-dependency feature manifest schema,
  * validator, and build-time channel compiler for Axiomatic packages.
  *
- * Implements the Ember tri-state (`true` | `null` | `false`) + Rust stability
- * contract described in RFC 0003:
- *   - `stable` channel includes ONLY `enabled: true` features.
- *   - `nightly` channel includes `enabled: true` AND `enabled: null` features.
- *   - `enabled: false` features are physically absent from every channel.
+ * Implements an ordered release-channel ladder for code-backed feature flags:
+ *   `off` < `nightly` < `alpha` < `beta` < `stable`
+ *   (Future work: an `lts` channel above `stable` as the soak point before
+ *    removing a graduated flag from source.)
+ *
+ * Building for channel `C` compiles in every flag whose `channel >= C` and
+ * dead-code-strips every flag below `C` (`off` is always stripped).
  */
 import { readFileSync } from "node:fs";
 
-export type BuildChannel = "stable" | "nightly";
+export const CHANNEL_ORDER = [
+  "off",
+  "nightly",
+  "alpha",
+  "beta",
+  "stable",
+] as const;
 
-export type FeatureStage =
-  | "proposed"
-  | "exploring"
-  | "accepted"
-  | "stabilizing"
-  | "stable"
-  | "withdrawn";
+export type FeatureChannel = (typeof CHANNEL_ORDER)[number];
+
+export type BuildChannel = Exclude<FeatureChannel, "off">;
+
+export const BUILD_CHANNELS: readonly BuildChannel[] = [
+  "nightly",
+  "alpha",
+  "beta",
+  "stable",
+];
 
 export interface FeatureEntry {
-  /** Ember tri-state: `true` (all channels), `null` (nightly-only), `false` (disabled). */
-  readonly enabled: boolean | null;
-  readonly stage: FeatureStage;
+  /** Minimum release channel where this code-backed flag compiles in (`off` = compiled out everywhere). */
+  readonly channel: FeatureChannel;
   readonly title: string;
   readonly tracking: string;
   readonly activation: "explicit" | "default";
@@ -32,24 +42,51 @@ export interface FeatureEntry {
     readonly css?: string;
   };
   readonly docs?: string;
+  /** First release where this flag shipped (e.g. `"0.1.0-nightly"` or `"0.1.0-alpha.7"`). */
   readonly introduced?: string;
+  /** First `stable` release version where this flag graduated (tracks post-LTS flag cleanup). */
+  readonly since?: string;
 }
 
 export interface FeatureManifest {
   readonly $schema?: string;
-  readonly schemaVersion: 1;
+  readonly schemaVersion: 2;
   readonly package: string;
   readonly features: Record<string, FeatureEntry>;
 }
 
 const FLAG_NAME_RE = /^AXM_[A-Z0-9]+_[A-Z0-9_]+$/;
-const FORBIDDEN_SEGMENTS = ["EXPERIMENTAL", "NIGHTLY", "CANARY"];
+const FORBIDDEN_SEGMENTS = [
+  "EXPERIMENTAL",
+  "NIGHTLY",
+  "CANARY",
+  "ALPHA",
+  "BETA",
+  "STABLE",
+  "LTS",
+];
 
-/** Validates a `FeatureManifest` and throws on naming or lifecycle violations. */
+/** Type guard for compile-time `BuildChannel` values (`nightly | alpha | beta | stable`). */
+export function isBuildChannel(value: string): value is BuildChannel {
+  return (BUILD_CHANNELS as readonly string[]).includes(value);
+}
+
+/** Returns `true` when a flag at `featureChannel` should be compiled into `buildChannel`. */
+export function isChannelIncluded(
+  featureChannel: FeatureChannel,
+  buildChannel: BuildChannel,
+): boolean {
+  if (featureChannel === "off") return false;
+  return (
+    CHANNEL_ORDER.indexOf(featureChannel) >= CHANNEL_ORDER.indexOf(buildChannel)
+  );
+}
+
+/** Validates a `FeatureManifest` and throws on naming or channel contract violations. */
 export function validateManifest(manifest: FeatureManifest): void {
-  if (manifest.schemaVersion !== 1) {
+  if (manifest.schemaVersion !== 2) {
     throw new Error(
-      `Unsupported features.json schemaVersion: ${String(manifest.schemaVersion)}`,
+      `Unsupported features.json schemaVersion: ${String(manifest.schemaVersion)} (expected 2)`,
     );
   }
   if (!manifest.package || typeof manifest.package !== "string") {
@@ -65,23 +102,18 @@ export function validateManifest(manifest: FeatureManifest): void {
     for (const seg of FORBIDDEN_SEGMENTS) {
       if (parts.includes(seg)) {
         throw new Error(
-          `Feature flag "${name}" must not contain "${seg}" (stability belongs in \`stage\`, not the flag name)`,
+          `Feature flag "${name}" must not contain "${seg}" (release maturity belongs in \`channel\`, not the flag name)`,
         );
       }
     }
-    if (entry.stage === "stable" && entry.enabled !== true) {
+    if (!(CHANNEL_ORDER as readonly string[]).includes(entry.channel)) {
       throw new Error(
-        `Feature "${name}" has stage="stable" but enabled=${String(entry.enabled)} (must be true)`,
+        `Feature "${name}" has invalid channel "${String(entry.channel)}" (expected one of ${CHANNEL_ORDER.join(", ")})`,
       );
     }
-    if (entry.stage === "withdrawn" && entry.enabled !== false) {
+    if (!/^https?:\/\//.test(entry.tracking)) {
       throw new Error(
-        `Feature "${name}" has stage="withdrawn" but enabled=${String(entry.enabled)} (must be false)`,
-      );
-    }
-    if (entry.enabled === null && !/^https?:\/\//.test(entry.tracking)) {
-      throw new Error(
-        `Nightly feature "${name}" must provide an https:// tracking issue URL`,
+        `Feature "${name}" must provide an https:// tracking issue URL`,
       );
     }
   }
@@ -102,9 +134,7 @@ export function resolveChannelFlags(
   validateManifest(manifest);
   const out: Record<string, boolean> = {};
   for (const [name, entry] of Object.entries(manifest.features)) {
-    if (entry.enabled === true) out[name] = true;
-    else if (entry.enabled === false) out[name] = false;
-    else out[name] = channel === "nightly";
+    out[name] = isChannelIncluded(entry.channel, channel);
   }
   return out;
 }
@@ -124,7 +154,7 @@ export function esbuildDefines(
   return defines;
 }
 
-/** Returns the active experimental JS/CSS entrypoints for `channel`. */
+/** Returns active experimental JS/CSS entrypoints included in `channel`. */
 export function activeExperimentalEntries(
   manifest: FeatureManifest,
   channel: BuildChannel,

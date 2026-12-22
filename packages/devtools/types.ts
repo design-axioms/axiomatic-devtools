@@ -105,8 +105,10 @@ export interface EngineAuditOptions {
   readonly experimental?: boolean | readonly string[];
 }
 
+export type BuildChannel = "nightly" | "alpha" | "beta" | "stable";
+
 export interface EngineAuditResult {
-  readonly channel: "stable" | "nightly";
+  readonly channel: BuildChannel;
   readonly url: string;
   readonly viewport: { readonly width: number; readonly height: number };
   readonly documentOverflowPx: number;
@@ -119,6 +121,11 @@ export interface EngineAuditResult {
 export interface InPageCheck {
   readonly id: CheckId;
   readonly feature?: string;
+  /** Optional runtime environment guard; returns a non-complete status when the check cannot run in the current state. */
+  precondition?(doc: Document): {
+    readonly status: Exclude<CheckStatusKind, "complete">;
+    readonly reason: string;
+  } | null;
   run(doc: Document): DevtoolsFinding[];
 }
 

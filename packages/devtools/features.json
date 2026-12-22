@@ -1,13 +1,12 @@
 {
   "$schema": "../features/schema.json",
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "package": "@design-axioms/devtools",
   "features": {
     "AXM_DEVTOOLS_STICKY_VIEWPORT": {
-      "enabled": null,
-      "stage": "exploring",
+      "channel": "nightly",
       "title": "Sticky header viewport-share & scroll-padding audit",
-      "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/1",
+      "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/21",
       "activation": "explicit",
       "entries": {
         "js": "./experimental/sticky-viewport"
@@ -16,19 +15,17 @@
       "introduced": "0.1.0-nightly"
     },
     "AXM_DEVTOOLS_SIBLING_COHERENCE": {
-      "enabled": true,
-      "stage": "stable",
+      "channel": "alpha",
       "title": "Sibling Switcher and row-wrap coherence audit",
-      "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/2",
+      "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/24",
       "activation": "default",
       "docs": "experiments/sibling-coherence",
       "introduced": "0.1.0-alpha.7"
     },
     "AXM_DEVTOOLS_OPTICAL_GROUPING": {
-      "enabled": null,
-      "stage": "exploring",
+      "channel": "nightly",
       "title": "Optical ink-to-ink grouping collapse audit (hit-box air vs CSS gap)",
-      "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/6",
+      "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/22",
       "activation": "explicit",
       "entries": {
         "js": "./experimental/optical-grouping"
@@ -37,42 +34,14 @@
       "introduced": "0.1.0-nightly"
     },
     "AXM_DEVTOOLS_FORCED_COLORS_STATE": {
-      "enabled": null,
-      "stage": "exploring",
+      "channel": "nightly",
       "title": "Forced-Colors active-state and control-boundary audit",
-      "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/7",
+      "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/23",
       "activation": "explicit",
       "entries": {
         "js": "./experimental/forced-colors-state"
       },
       "docs": "experiments/forced-colors-state",
-      "introduced": "0.1.0-nightly"
-    },
-    "AXM_DEVTOOLS_TRACK_MISMATCH": {
-      "enabled": null,
-      "stage": "proposed",
-      "title": "Track count vs. media-query topology mismatch",
-      "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/3",
-      "activation": "explicit",
-      "docs": "experiments/track-mismatch",
-      "introduced": "0.1.0-nightly"
-    },
-    "AXM_DEVTOOLS_CONTENT_STRESS": {
-      "enabled": null,
-      "stage": "proposed",
-      "title": "Synthetic content stress (unbreakable tokens & N +/- 1 mutations)",
-      "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/4",
-      "activation": "explicit",
-      "docs": "experiments/content-stress",
-      "introduced": "0.1.0-nightly"
-    },
-    "AXM_DEVTOOLS_ATOM_CONTRACT": {
-      "enabled": null,
-      "stage": "proposed",
-      "title": "Atom-contract overrides & ResizeObserver slot-depth auditor",
-      "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/5",
-      "activation": "explicit",
-      "docs": "experiments/atom-contract",
       "introduced": "0.1.0-nightly"
     }
   }
