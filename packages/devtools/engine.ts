@@ -31,16 +31,32 @@ import {
   type LayoutGroupSnapshot,
   type ZoomReadinessReport,
 } from "./types.ts";
-import { checkSiblingCoherence } from "./sibling-coherence.ts";
+import {
+  checkSiblingCoherence as runSiblingCoherence,
+  type SiblingCoherenceFinding,
+} from "./sibling-coherence.ts";
 import { checkStickyViewport } from "./experimental/sticky-viewport.ts";
 import { checkOpticalGrouping } from "./experimental/optical-grouping.ts";
 import { checkForcedColorsState } from "./experimental/forced-colors-state.ts";
 
-export {
-  checkSiblingCoherence,
-  type SiblingCoherenceEvidence,
-  type SiblingCoherenceFinding,
+export type {
+  SiblingCoherenceEvidence,
+  SiblingCoherenceFinding,
 } from "./sibling-coherence.ts";
+
+/**
+ * Advisory check detecting peer `Switcher` rows or flex rows wrapping
+ * inconsistently within one list or grid (`AXM_DEVTOOLS_SIBLING_COHERENCE`).
+ * Dead-code-stripped in build channels above its manifest channel (`beta`/`stable`).
+ */
+export function checkSiblingCoherence(
+  doc: Document = document,
+): SiblingCoherenceFinding[] {
+  if (globalThis.__AXM_FEATURE_AXM_DEVTOOLS_SIBLING_COHERENCE) {
+    return runSiblingCoherence(doc);
+  }
+  return [];
+}
 
 export {
   describeElement,

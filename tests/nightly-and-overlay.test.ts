@@ -154,6 +154,7 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         "AXM_DEVTOOLS_STICKY_VIEWPORT",
         "AXM_DEVTOOLS_OPTICAL_GROUPING",
         "AXM_DEVTOOLS_FORCED_COLORS_STATE",
+        ...(hasAlpha ? [] : ["sibling-coherence.mixed-switcher"]),
       ];
       for (const file of collectFiles(distDir)) {
         const text = readFileSync(file, "utf8");
