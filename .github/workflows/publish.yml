@@ -9,10 +9,10 @@ on:
   workflow_dispatch:
     inputs:
       channel:
-        description: "Build & publish channel (stable or nightly)"
+        description: "Build & publish channel (alpha or nightly)"
         type: choice
         options:
-          - stable
+          - alpha
           - nightly
         default: nightly
       dry_run:
@@ -30,12 +30,12 @@ concurrency:
 
 jobs:
   validate:
-    name: Validate (stable + nightly)
+    name: Validate (alpha + stable + nightly)
     uses: ./.github/workflows/ci.yml
 
   publish-stable:
     name: Publish planned release (@design-axioms/features & @design-axioms/devtools)
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.channel == 'stable')
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.channel == 'alpha')
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -59,12 +59,12 @@ jobs:
         with:
           node-version: "24"
       - run: pnpm install --frozen-lockfile
-      - name: Build stable channel (nightly physically absent)
-        run: AXM_CHANNEL=stable pnpm build
-      - name: Verify stable artifact boundary
+      - name: Build alpha channel (nightly physically absent)
+        run: AXM_CHANNEL=alpha pnpm build
+      - name: Verify alpha artifact boundary
         run: |
           if [ -d packages/devtools/dist/experimental ]; then
-            echo "::error::Stable build must not contain dist/experimental/"
+            echo "::error::Alpha build must not contain dist/experimental/"
             exit 1
           fi
       - name: Check npm version (OIDC requires >= 11.5.1)
@@ -110,7 +110,7 @@ jobs:
             const base = pkg.version.split("-")[0];
             pkg.version = `${base}-nightly.${process.env.DATE}.${process.env.RUN_NUM}`;
             for (const entry of Object.values(manifest.features)) {
-              if (entry.enabled === null && entry.entries?.js) {
+              if (entry.channel === "nightly" && entry.entries?.js) {
                 const sub = entry.entries.js;
                 pkg.exports[sub] = {
                   types: `./dist/${sub.replace(/^\.\//, "")}.d.ts`,

@@ -233,6 +233,7 @@ describe("@design-axioms/devtools v0 engine", () => {
         stops: [],
         overlays: [],
         regions: [],
+        scrollRegions: [],
         pointerCursorSuspects: [],
       },
       results: [],
@@ -421,6 +422,67 @@ describe("@design-axioms/devtools v0 engine", () => {
         ),
         false,
         "expected pointer regime to return to fine after auditPage finishes",
+      );
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it("surfaces scrollable-region-focusable from interaction@alpha.8 and maps static normative warnings to observed confidence", async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 390, height: 600 },
+      });
+      await page.setContent(`<!doctype html>
+        <html>
+          <head>
+            <style>
+              body { margin: 0; font-size: 1rem; }
+              #bare-scroll { width: 200px; overflow-x: auto; white-space: nowrap; }
+              #wide-inner { width: 600px; }
+              .tiny { width: 12px; height: 12px; padding: 0; border: 0; }
+            </style>
+          </head>
+          <body>
+            <div id="bare-scroll"><div id="wide-inner">Wide unfocusable scroll content</div></div>
+            <div style="display:flex;gap:0;margin-top:24px">
+              <button id="t1" class="tiny" type="button">1</button>
+              <button id="t2" class="tiny" type="button">2</button>
+            </div>
+          </body>
+        </html>`);
+
+      const report = await auditPage(
+        page,
+        { name: "mobile-390", width: 390, height: 600, fontScale: 1 },
+        { interaction: true, checkLatch: false },
+      );
+
+      const scrollFinding = report.findings.find(
+        (f) => f.rule === "interaction.scrollable-region-focusable",
+      );
+      assert.ok(
+        scrollFinding,
+        "expected scrollable-region-focusable finding for bare overflowing scrollport",
+      );
+      assert.equal(scrollFinding.severity, "warning");
+      assert.equal(
+        scrollFinding.confidence,
+        "observed",
+        "static normative warning must map to observed confidence rather than confirmed",
+      );
+
+      const targetError = report.findings.find(
+        (f) =>
+          f.rule === "interaction.target-size-minimum" &&
+          f.severity === "error",
+      );
+      assert.ok(targetError, "expected hard target-size-minimum error");
+      assert.equal(
+        targetError.confidence,
+        "confirmed",
+        "normative error must map to confirmed confidence",
       );
     } finally {
       await browser.close();

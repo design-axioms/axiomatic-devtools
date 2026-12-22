@@ -143,7 +143,9 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         return statSync(full).isDirectory() ? collectFiles(full) : [full];
       });
 
-    const isNightly = process.env.AXM_CHANNEL === "nightly";
+    const channel = process.env.AXM_CHANNEL ?? "alpha";
+    const isNightly = channel === "nightly";
+    const hasAlpha = channel === "nightly" || channel === "alpha";
     if (!isNightly) {
       const forbiddenTokens = [
         "sticky-viewport",
@@ -152,6 +154,7 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         "AXM_DEVTOOLS_STICKY_VIEWPORT",
         "AXM_DEVTOOLS_OPTICAL_GROUPING",
         "AXM_DEVTOOLS_FORCED_COLORS_STATE",
+        ...(hasAlpha ? [] : ["sibling-coherence.mixed-switcher"]),
       ];
       for (const file of collectFiles(distDir)) {
         const text = readFileSync(file, "utf8");
@@ -211,16 +214,19 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
       );
 
       if (!isNightly) {
-        assert.equal(report.engine.channel, "stable");
-        assert.ok(
+        assert.equal(report.engine.channel, channel);
+        assert.equal(
           report.findings.some(
             (f) => f.rule === "sibling-coherence.mixed-switcher" && !f.feature,
           ),
-          "graduated sibling-coherence must run by default on stable builds without a nightly feature badge",
+          hasAlpha,
+          hasAlpha
+            ? "alpha-channel sibling-coherence must run by default on alpha builds without a nightly feature badge"
+            : "alpha-channel sibling-coherence must be stripped from beta/stable builds",
         );
         assert.ok(
           report.checkStatuses.some((s) => s.status === "unsupported"),
-          "stable build must report CheckStatus 'unsupported' when experimental checks are requested",
+          "non-nightly build must report CheckStatus 'unsupported' when experimental checks are requested",
         );
         assert.equal(
           report.findings.some((f) => Boolean(f.feature)),
@@ -231,7 +237,7 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         assert.equal(
           await overlay.getByRole("button", { name: "Nightly" }).count(),
           0,
-          "stable overlay must not render Nightly toggle",
+          "non-nightly overlay must not render Nightly toggle",
         );
         return;
       }
@@ -382,6 +388,13 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         false,
         "forced-colors-state should emit 0 findings when (forced-colors: active) is false",
       );
+      assert.equal(
+        normalReport.checkStatuses.find(
+          (s) => s.check === "forced-colors-state",
+        )?.status,
+        "skipped",
+        "forced-colors-state must report CheckStatus 'skipped' when (forced-colors: active) is inactive",
+      );
 
       // With forcedColors: true, catches all 3 boundary/state failures and restores forced-colors: none afterward.
       const fcReport = await auditPage(
@@ -393,6 +406,12 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
           forcedColors: true,
           experimental: ["forced-colors-state"],
         },
+      );
+      assert.equal(
+        fcReport.checkStatuses.find((s) => s.check === "forced-colors-state")
+          ?.status,
+        "complete",
+        "forced-colors-state must report CheckStatus 'complete' when forcedColors is emulated",
       );
       assert.ok(
         fcReport.findings.some(

@@ -4,22 +4,25 @@ import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import {
   activeExperimentalEntries,
+  BUILD_CHANNELS,
   esbuildDefines,
+  isBuildChannel,
   loadManifest,
   type BuildChannel,
 } from "../features/index.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const distDir = join(here, "dist");
-const channelRaw = process.env.AXM_CHANNEL ?? "stable";
-if (channelRaw !== "stable" && channelRaw !== "nightly") {
+const channelRaw = process.env.AXM_CHANNEL ?? "alpha";
+if (!isBuildChannel(channelRaw)) {
   throw new Error(
-    `Invalid AXM_CHANNEL="${channelRaw}" (expected "stable" or "nightly")`,
+    `Invalid AXM_CHANNEL="${channelRaw}" (expected one of ${BUILD_CHANNELS.join(", ")})`,
   );
 }
 const channel: BuildChannel = channelRaw;
 const manifest = loadManifest(join(here, "features.json"));
 const defines = esbuildDefines(manifest, channel);
+const expEntries = activeExperimentalEntries(manifest, channel);
 const defineFlags = Object.entries(defines).flatMap(([k, v]) => [
   `--define:${k}=${v}`,
 ]);
@@ -35,8 +38,8 @@ execFileSync(tscBin, ["-p", join(here, "tsconfig.json")], {
   cwd: here,
   stdio: "inherit",
 });
-// In stable builds, physically strip any experimental .d.ts files
-if (channel === "stable" && existsSync(join(distDir, "experimental"))) {
+// Strip experimental .d.ts files whenever this channel compiles no experimental entrypoints
+if (expEntries.length === 0 && existsSync(join(distDir, "experimental"))) {
   rmSync(join(distDir, "experimental"), { recursive: true, force: true });
 }
 
@@ -104,9 +107,8 @@ execFileSync(
   { cwd: here, stdio: "inherit" },
 );
 
-// 6. Nightly-only experimental entrypoints (physically absent from stable builds)
-const expEntries = activeExperimentalEntries(manifest, channel);
-if (channel === "nightly" && expEntries.length > 0) {
+// 6. Experimental entrypoints compiled into this channel (physically absent when none are included)
+if (expEntries.length > 0) {
   const expSources = expEntries
     .map((e) => e.js)
     .filter((p): p is string => Boolean(p))

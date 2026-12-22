@@ -1,12 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Axiomatic Feature Manifest",
+  "description": "Code-backed feature flag manifest ordered by release channel (off < nightly < alpha < beta < stable; future lts above stable).",
   "type": "object",
   "required": ["schemaVersion", "package", "features"],
   "additionalProperties": false,
   "properties": {
     "$schema": { "type": "string" },
-    "schemaVersion": { "const": 1 },
+    "schemaVersion": { "const": 2 },
     "package": { "type": "string", "minLength": 1 },
     "features": {
       "type": "object",
@@ -15,19 +16,11 @@
       },
       "additionalProperties": {
         "type": "object",
-        "required": ["enabled", "stage", "title", "tracking", "activation"],
+        "required": ["channel", "title", "tracking", "activation"],
         "additionalProperties": false,
         "properties": {
-          "enabled": { "type": ["boolean", "null"] },
-          "stage": {
-            "enum": [
-              "proposed",
-              "exploring",
-              "accepted",
-              "stabilizing",
-              "stable",
-              "withdrawn"
-            ]
+          "channel": {
+            "enum": ["off", "nightly", "alpha", "beta", "stable"]
           },
           "title": { "type": "string", "minLength": 1 },
           "tracking": { "type": "string", "format": "uri" },
@@ -41,7 +34,8 @@
             }
           },
           "docs": { "type": "string" },
-          "introduced": { "type": "string" }
+          "introduced": { "type": "string" },
+          "since": { "type": "string" }
         }
       }
     }

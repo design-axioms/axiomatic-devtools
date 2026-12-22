@@ -21,6 +21,7 @@ import {
   attachElementRef,
   describeElement,
   isElementVisible,
+  type BuildChannel,
   type CheckStatus,
   type DevtoolsFinding,
   type EngineAuditOptions,
@@ -30,20 +31,37 @@ import {
   type LayoutGroupSnapshot,
   type ZoomReadinessReport,
 } from "./types.ts";
-import { checkSiblingCoherence } from "./sibling-coherence.ts";
+import {
+  checkSiblingCoherence as runSiblingCoherence,
+  type SiblingCoherenceFinding,
+} from "./sibling-coherence.ts";
 import { checkStickyViewport } from "./experimental/sticky-viewport.ts";
 import { checkOpticalGrouping } from "./experimental/optical-grouping.ts";
 import { checkForcedColorsState } from "./experimental/forced-colors-state.ts";
 
-export {
-  checkSiblingCoherence,
-  type SiblingCoherenceEvidence,
-  type SiblingCoherenceFinding,
+export type {
+  SiblingCoherenceEvidence,
+  SiblingCoherenceFinding,
 } from "./sibling-coherence.ts";
+
+/**
+ * Advisory check detecting peer `Switcher` rows or flex rows wrapping
+ * inconsistently within one list or grid (`AXM_DEVTOOLS_SIBLING_COHERENCE`).
+ * Dead-code-stripped in build channels above its manifest channel (`beta`/`stable`).
+ */
+export function checkSiblingCoherence(
+  doc: Document = document,
+): SiblingCoherenceFinding[] {
+  if (globalThis.__AXM_FEATURE_AXM_DEVTOOLS_SIBLING_COHERENCE) {
+    return runSiblingCoherence(doc);
+  }
+  return [];
+}
 
 export {
   describeElement,
   isElementVisible,
+  type BuildChannel,
   type CheckId,
   type CheckStatus,
   type CheckStatusKind,
@@ -59,9 +77,17 @@ export {
   type ZoomReadinessReport,
 } from "./types.ts";
 
-/** Returns the compile-time build channel (`"stable"` or `"nightly"`). */
-export function buildChannel(): "stable" | "nightly" {
-  return globalThis.__AXM_CHANNEL__ === "nightly" ? "nightly" : "stable";
+/** Returns the compile-time build channel (`"nightly" | "alpha" | "beta" | "stable"`). */
+export function buildChannel(): BuildChannel {
+  switch (globalThis.__AXM_CHANNEL__) {
+    case "nightly":
+    case "alpha":
+    case "beta":
+    case "stable":
+      return globalThis.__AXM_CHANNEL__;
+    default:
+      return "alpha";
+  }
 }
 
 /**
@@ -89,6 +115,21 @@ export function availableExperimentalChecks(): readonly InPageCheck[] {
     checks.push({
       id: "forced-colors-state",
       feature: "AXM_DEVTOOLS_FORCED_COLORS_STATE",
+      precondition: (doc) => {
+        const view = doc.defaultView;
+        if (
+          !view ||
+          typeof view.matchMedia !== "function" ||
+          !view.matchMedia("(forced-colors: active)").matches
+        ) {
+          return {
+            status: "skipped",
+            reason:
+              'Document is not in forced-colors: active mode; emulate forcedColors: "active" to run this check.',
+          };
+        }
+        return null;
+      },
       run: (doc) => checkForcedColorsState(doc),
     });
   }
@@ -475,7 +516,9 @@ export function mapInteractionSnapshot(
             rule: `interaction.${f.rule}`,
             severity: f.severity,
             confidence:
-              f.category === "normative-spec" ? "confirmed" : "observed",
+              f.category === "normative-spec" && f.severity === "error"
+                ? "confirmed"
+                : "observed",
             selector: f.selector,
             message: f.message,
             evidence: {
@@ -608,7 +651,10 @@ export function runEngineAudit(
   const overflow = checkOverflow(doc);
   const zoom = checkZoomReadiness(doc);
   const layout = checkLayoutAndGaps(doc);
-  const siblingCoherence = checkSiblingCoherence(doc);
+  const siblingCoherence =
+    globalThis.__AXM_FEATURE_AXM_DEVTOOLS_SIBLING_COHERENCE
+      ? checkSiblingCoherence(doc)
+      : [];
 
   const findings: DevtoolsFinding[] = [
     ...overflow.findings,
@@ -621,7 +667,9 @@ export function runEngineAudit(
     { check: "overflow-container", status: "complete" },
     { check: "zoom-readiness", status: "complete" },
     { check: "gap-inversion", status: "complete" },
-    { check: "sibling-coherence", status: "complete" },
+    ...(globalThis.__AXM_FEATURE_AXM_DEVTOOLS_SIBLING_COHERENCE
+      ? [{ check: "sibling-coherence", status: "complete" as const }]
+      : []),
   ];
 
   if (options.interaction !== false) {
@@ -677,6 +725,16 @@ export function runEngineAudit(
         }
         matchedNames.add(check.id);
         if (check.feature) matchedNames.add(check.feature);
+        const skipped = check.precondition?.(doc);
+        if (skipped) {
+          checkStatuses.push({
+            check: check.id,
+            ...(check.feature ? { feature: check.feature } : {}),
+            status: skipped.status,
+            reason: skipped.reason,
+          });
+          continue;
+        }
         findings.push(...check.run(doc));
         checkStatuses.push({
           check: check.id,
