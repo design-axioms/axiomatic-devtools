@@ -19,6 +19,7 @@ export type StableCheckId =
   | "zoom-readiness"
   | "gap-inversion"
   | "sibling-coherence"
+  | "forced-colors-state"
   | "layout-latch"
   | "resize-observer-loop"
   | "interaction";

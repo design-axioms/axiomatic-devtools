@@ -1,6 +1,7 @@
 export {
   availableExperimentalChecks,
   buildChannel,
+  checkForcedColorsState,
   checkInteraction,
   checkLayoutAndGaps,
   checkOverflow,
@@ -18,6 +19,8 @@ export {
   type EngineAuditOptions,
   type EngineAuditResult,
   type ExperimentalCheckId,
+  type ForcedColorsStateEvidence,
+  type ForcedColorsStateFinding,
   type InPageCheck,
   type LayoutGroupSnapshot,
   type Severity,

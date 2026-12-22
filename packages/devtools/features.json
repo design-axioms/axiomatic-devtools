@@ -34,15 +34,12 @@
       "introduced": "0.1.0-nightly"
     },
     "AXM_DEVTOOLS_FORCED_COLORS_STATE": {
-      "channel": "nightly",
+      "channel": "alpha",
       "title": "Forced-Colors active-state and control-boundary audit",
       "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/23",
-      "activation": "explicit",
-      "entries": {
-        "js": "./experimental/forced-colors-state"
-      },
+      "activation": "default",
       "docs": "experiments/forced-colors-state",
-      "introduced": "0.1.0-nightly"
+      "introduced": "0.1.0-alpha.9"
     }
   }
 }

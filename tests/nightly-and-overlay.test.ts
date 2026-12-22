@@ -150,11 +150,16 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
       const forbiddenTokens = [
         "sticky-viewport",
         "optical-grouping",
-        "forced-colors-state",
         "AXM_DEVTOOLS_STICKY_VIEWPORT",
         "AXM_DEVTOOLS_OPTICAL_GROUPING",
-        "AXM_DEVTOOLS_FORCED_COLORS_STATE",
-        ...(hasAlpha ? [] : ["sibling-coherence.mixed-switcher"]),
+        ...(hasAlpha
+          ? []
+          : [
+              "sibling-coherence.mixed-switcher",
+              "forced-colors.inverted-surface-border",
+              "forced-colors.switch-boundary",
+              "forced-colors.active-state-indistinguishable",
+            ]),
       ];
       for (const file of collectFiles(distDir)) {
         const text = readFileSync(file, "utf8");
@@ -337,8 +342,9 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
     }
   });
 
-  it("detects Forced-Colors state and control-boundary loss under forcedColors: true on nightly", async () => {
-    if (process.env.AXM_CHANNEL !== "nightly") return;
+  it("detects Forced-Colors state and control-boundary loss under forcedColors: true on alpha and nightly (and strips it on beta/stable)", async () => {
+    const channel = process.env.AXM_CHANNEL ?? "alpha";
+    const hasAlpha = channel === "nightly" || channel === "alpha";
     const browser = await chromium.launch({ headless: true });
     try {
       const page = await browser.newPage({
@@ -356,6 +362,9 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
               .bad-seg button[aria-pressed="true"] { background: #111; color: #fff; }
               .good-seg button { background: #eee; color: #111; border: 1px solid transparent; padding: 6px 12px; }
               .good-seg button[aria-pressed="true"] { background: #111; color: #fff; border: 2px solid CanvasText; }
+              .swatch-seg button { display: inline-flex; align-items: center; gap: 6px; background: #eee; color: #111; border: 0; padding: 4px 8px; }
+              .swatch-seg .swatch { display: inline-block; width: 12px; height: 12px; border: 1px solid CanvasText; }
+              .swatch-seg button[aria-pressed="true"] .swatch { border-width: 2px; }
             </style>
           </head>
           <body>
@@ -363,24 +372,27 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
             <button role="switch" aria-checked="true" class="bad-switch" id="bad-sw" aria-label="Bad switch"></button>
             <button role="switch" aria-checked="true" class="good-switch" id="good-sw" aria-label="Good switch"></button>
             <div class="bad-seg">
-              <button type="button" id="bad-active" aria-pressed="true">Dark</button>
-              <button type="button" aria-pressed="false">Light</button>
+              <button type="button" id="bad-active" aria-pressed="true">88%</button>
+              <button type="button" aria-pressed="false">84%</button>
             </div>
             <div class="good-seg">
               <button type="button" id="good-active" aria-pressed="true">88%</button>
               <button type="button" aria-pressed="false">84%</button>
             </div>
+            <div class="swatch-seg">
+              <button type="button" id="swatch-active" aria-pressed="true"><span class="swatch"></span>Dark</button>
+              <button type="button" aria-pressed="false"><span class="swatch"></span>Light</button>
+            </div>
           </body>
         </html>`);
 
-      // Without forcedColors emulation, the check emits zero findings.
+      // Without forcedColors emulation, the check emits zero findings on all channels.
       const normalReport = await auditPage(
         page,
         { name: "desktop-800", width: 800, height: 600, fontScale: 1 },
         {
           interaction: false,
           checkLatch: false,
-          experimental: ["forced-colors-state"],
         },
       );
       assert.equal(
@@ -392,11 +404,14 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         normalReport.checkStatuses.find(
           (s) => s.check === "forced-colors-state",
         )?.status,
-        "skipped",
-        "forced-colors-state must report CheckStatus 'skipped' when (forced-colors: active) is inactive",
+        hasAlpha ? "skipped" : undefined,
+        hasAlpha
+          ? "forced-colors-state must report CheckStatus 'skipped' when (forced-colors: active) is inactive"
+          : "beta/stable builds must strip forced-colors-state from checkStatuses",
       );
 
-      // With forcedColors: true, catches all 3 boundary/state failures and restores forced-colors: none afterward.
+      // With forcedColors: true, alpha & nightly catch all 3 boundary/state failures by default
+      // (without experimental opt-in), ignore descendant swatch cues, and restore forced-colors: none.
       const fcReport = await auditPage(
         page,
         { name: "desktop-800", width: 800, height: 600, fontScale: 1 },
@@ -404,9 +419,16 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
           interaction: false,
           checkLatch: false,
           forcedColors: true,
-          experimental: ["forced-colors-state"],
         },
       );
+      if (!hasAlpha) {
+        assert.equal(
+          fcReport.findings.some((f) => f.check === "forced-colors-state"),
+          false,
+          "beta/stable builds must not run alpha-channel forced-colors-state",
+        );
+        return;
+      }
       assert.equal(
         fcReport.checkStatuses.find((s) => s.check === "forced-colors-state")
           ?.status,
@@ -417,15 +439,17 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         fcReport.findings.some(
           (f) =>
             f.rule === "forced-colors.inverted-surface-border" &&
-            f.selector === "div#bad-spot",
+            f.selector === "div#bad-spot" &&
+            !f.feature,
         ),
-        "should flag borderless .surface-spotlight under forced-colors",
+        "should flag borderless .surface-spotlight under forced-colors without a nightly feature badge",
       );
       assert.ok(
         fcReport.findings.some(
           (f) =>
             f.rule === "forced-colors.switch-boundary" &&
-            f.selector === "button#bad-sw",
+            f.selector === "button#bad-sw" &&
+            !f.feature,
         ),
         "should flag borderless [role=switch] under forced-colors",
       );
@@ -438,7 +462,8 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         fcReport.findings.some(
           (f) =>
             f.rule === "forced-colors.active-state-indistinguishable" &&
-            f.selector === "button#bad-active",
+            f.selector === "button#bad-active" &&
+            !f.feature,
         ),
         "should flag active toggle indistinguishable from inactive peer under forced-colors",
       );
@@ -446,6 +471,11 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         fcReport.findings.some((f) => f.selector === "button#good-active"),
         false,
         "should not flag active toggle with distinct forced-colors border",
+      );
+      assert.equal(
+        fcReport.findings.some((f) => f.selector === "button#swatch-active"),
+        false,
+        "should not flag active toggle whose descendant swatch carries a distinct forced-colors border",
       );
       const stillActive = await page.evaluate(
         () => window.matchMedia("(forced-colors: active)").matches,
