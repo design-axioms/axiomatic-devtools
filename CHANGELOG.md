@@ -1,5 +1,17 @@
 # Changelog
 
+## Release (2026-12-22)
+
+* @design-axioms/devtools 0.1.0-alpha.8 (minor)
+* @design-axioms/features 0.1.0-alpha.7 (minor)
+
+#### :rocket: Enhancement
+* `@design-axioms/devtools`, `@design-axioms/features`
+  * [#25](https://github.com/design-axioms/axiomatic-devtools/pull/25) Switch feature manifests to ordered channels, upgrade interaction@alpha.8, and fix engine coverage and confidence ([@wycats](https://github.com/wycats))
+
+#### Committers: 1
+- Yehuda Katz ([@wycats](https://github.com/wycats))
+
 ## Release (2026-12-20)
 
 * @design-axioms/devtools 0.1.0-alpha.7 (minor)
