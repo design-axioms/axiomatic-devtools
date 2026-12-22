@@ -2,6 +2,19 @@
   "solution": {
     "@design-axioms/devtools": {
       "impact": "minor",
+      "oldVersion": "0.1.0-alpha.7",
+      "newVersion": "0.1.0-alpha.8",
+      "tagName": "alpha",
+      "constraints": [
+        {
+          "impact": "minor",
+          "reason": "Appears in changelog section :rocket: Enhancement"
+        }
+      ],
+      "pkgJSONPath": "./packages/devtools/package.json"
+    },
+    "@design-axioms/features": {
+      "impact": "minor",
       "oldVersion": "0.1.0-alpha.6",
       "newVersion": "0.1.0-alpha.7",
       "tagName": "alpha",
@@ -9,21 +22,10 @@
         {
           "impact": "minor",
           "reason": "Appears in changelog section :rocket: Enhancement"
-        },
-        {
-          "impact": "patch",
-          "reason": "Appears in changelog section :bug: Bug Fix"
-        },
-        {
-          "impact": "patch",
-          "reason": "Appears in changelog section :house: Internal"
         }
       ],
-      "pkgJSONPath": "./packages/devtools/package.json"
-    },
-    "@design-axioms/features": {
-      "oldVersion": "0.1.0-alpha.6"
+      "pkgJSONPath": "./packages/features/package.json"
     }
   },
-  "description": "## Release (2026-12-20)\n\n* @design-axioms/devtools 0.1.0-alpha.7 (minor)\n\n#### :rocket: Enhancement\n* `@design-axioms/devtools`\n  * [#19](https://github.com/design-axioms/axiomatic-devtools/pull/19) Graduate sibling-coherence to stable and add nightly forced-colors-state check ([@wycats](https://github.com/wycats))\n\n#### :bug: Bug Fix\n* `@design-axioms/devtools`\n  * [#20](https://github.com/design-axioms/axiomatic-devtools/pull/20) Bump @design-axioms/interaction to 0.1.0-alpha.7 ([@wycats](https://github.com/wycats))\n\n#### :house: Internal\n* `@design-axioms/devtools`\n  * [#17](https://github.com/design-axioms/axiomatic-devtools/pull/17) Satisfy exactOptionalPropertyTypes and noUncheckedIndexedAccess ([@wycats](https://github.com/wycats))\n\n#### Committers: 1\n- Yehuda Katz ([@wycats](https://github.com/wycats))\n"
+  "description": "## Release (2026-12-22)\n\n* @design-axioms/devtools 0.1.0-alpha.8 (minor)\n* @design-axioms/features 0.1.0-alpha.7 (minor)\n\n#### :rocket: Enhancement\n* `@design-axioms/devtools`, `@design-axioms/features`\n  * [#25](https://github.com/design-axioms/axiomatic-devtools/pull/25) Switch feature manifests to ordered channels, upgrade interaction@alpha.8, and fix engine coverage and confidence ([@wycats](https://github.com/wycats))\n\n#### Committers: 1\n- Yehuda Katz ([@wycats](https://github.com/wycats))\n"
 }
