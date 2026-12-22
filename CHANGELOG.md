@@ -2,6 +2,17 @@
 
 ## Release (2026-12-22)
 
+* @design-axioms/devtools 0.1.0-alpha.9 (minor)
+
+#### :rocket: Enhancement
+* `@design-axioms/devtools`
+  * [#27](https://github.com/design-axioms/axiomatic-devtools/pull/27) Graduate forced-colors-state to alpha and bump interaction to 0.1.0-alpha.9 ([@wycats](https://github.com/wycats))
+
+#### Committers: 1
+- Yehuda Katz ([@wycats](https://github.com/wycats))
+
+## Release (2026-12-22)
+
 * @design-axioms/devtools 0.1.0-alpha.8 (minor)
 * @design-axioms/features 0.1.0-alpha.7 (minor)
 

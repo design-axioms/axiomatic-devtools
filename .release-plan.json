@@ -2,8 +2,8 @@
   "solution": {
     "@design-axioms/devtools": {
       "impact": "minor",
-      "oldVersion": "0.1.0-alpha.7",
-      "newVersion": "0.1.0-alpha.8",
+      "oldVersion": "0.1.0-alpha.8",
+      "newVersion": "0.1.0-alpha.9",
       "tagName": "alpha",
       "constraints": [
         {
@@ -14,18 +14,8 @@
       "pkgJSONPath": "./packages/devtools/package.json"
     },
     "@design-axioms/features": {
-      "impact": "minor",
-      "oldVersion": "0.1.0-alpha.6",
-      "newVersion": "0.1.0-alpha.7",
-      "tagName": "alpha",
-      "constraints": [
-        {
-          "impact": "minor",
-          "reason": "Appears in changelog section :rocket: Enhancement"
-        }
-      ],
-      "pkgJSONPath": "./packages/features/package.json"
+      "oldVersion": "0.1.0-alpha.7"
     }
   },
-  "description": "## Release (2026-12-22)\n\n* @design-axioms/devtools 0.1.0-alpha.8 (minor)\n* @design-axioms/features 0.1.0-alpha.7 (minor)\n\n#### :rocket: Enhancement\n* `@design-axioms/devtools`, `@design-axioms/features`\n  * [#25](https://github.com/design-axioms/axiomatic-devtools/pull/25) Switch feature manifests to ordered channels, upgrade interaction@alpha.8, and fix engine coverage and confidence ([@wycats](https://github.com/wycats))\n\n#### Committers: 1\n- Yehuda Katz ([@wycats](https://github.com/wycats))\n"
+  "description": "## Release (2026-12-22)\n\n* @design-axioms/devtools 0.1.0-alpha.9 (minor)\n\n#### :rocket: Enhancement\n* `@design-axioms/devtools`\n  * [#27](https://github.com/design-axioms/axiomatic-devtools/pull/27) Graduate forced-colors-state to alpha and bump interaction to 0.1.0-alpha.9 ([@wycats](https://github.com/wycats))\n\n#### Committers: 1\n- Yehuda Katz ([@wycats](https://github.com/wycats))\n"
 }
