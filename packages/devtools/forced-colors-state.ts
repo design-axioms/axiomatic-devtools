@@ -1,22 +1,21 @@
 /**
- * Nightly experimental check: Forced-Colors active-state and control-boundary audit.
+ * Forced-Colors active-state and control-boundary audit (alpha default check).
  *
  * When `@media (forced-colors: active)` is active (Windows High Contrast /
  * emulated forced-colors), CSS background colors collapse to `Canvas` and
  * box-shadows are stripped. Controls that rely solely on background fills lose
- * their boundaries or active-state distinction unless they emit a visible
+ * their boundaries or active-state distinction unless they (or a visible
+ * descendant cue such as a swatch border or checkmark SVG) emit a visible
  * border, outline, underline, or weight cue.
  *
  * Checks only run when `(forced-colors: active)` matches; otherwise returns `[]`.
- *
- * @experimental AXM_DEVTOOLS_FORCED_COLORS_STATE
  */
 import {
   attachElementRef,
   describeElement,
   isElementVisible,
   type DevtoolsFinding,
-} from "../types.ts";
+} from "./types.ts";
 
 export interface ForcedColorsStateEvidence extends Record<string, unknown> {
   readonly kind:
@@ -29,6 +28,17 @@ export interface ForcedColorsStateEvidence extends Record<string, unknown> {
 
 export type ForcedColorsStateFinding =
   DevtoolsFinding<ForcedColorsStateEvidence>;
+
+const SVG_SHAPE_TAGS = new Set([
+  "svg",
+  "path",
+  "circle",
+  "ellipse",
+  "rect",
+  "line",
+  "polyline",
+  "polygon",
+]);
 
 function isTransparentColor(value: string): boolean {
   const norm = value.trim().toLowerCase();
@@ -118,12 +128,66 @@ function pseudoCueSignature(
   return `b=${borders || "none"};o=${outline};bg=${ps.backgroundColor}`;
 }
 
+function svgPaintCue(tag: string, style: CSSStyleDeclaration): string {
+  if (!SVG_SHAPE_TAGS.has(tag)) return "";
+  const stroke =
+    style.stroke && style.stroke !== "none" && !isTransparentColor(style.stroke)
+      ? `${style.stroke}:${style.strokeWidth}`
+      : "none";
+  const fill =
+    style.fill && style.fill !== "none" && !isTransparentColor(style.fill)
+      ? style.fill
+      : "none";
+  if (stroke === "none" && fill === "none") return "";
+  return `;svg=${stroke}/${fill}`;
+}
+
+function descendantCueSignature(
+  el: Element,
+  hostStyle: CSSStyleDeclaration,
+): string {
+  const cues: string[] = [];
+  for (const child of Array.from(el.querySelectorAll("*"))) {
+    if (!isElementVisible(child)) continue;
+    const cs = getComputedStyle(child);
+    if (parseFloat(cs.opacity) === 0) continue;
+    const tag = child.tagName.toLowerCase();
+    const borders = visibleBorderSides(cs).join(",");
+    const outline = hasVisibleOutline(cs)
+      ? `${Math.round(parseFloat(cs.outlineWidth))}px:${cs.outlineStyle}:${cs.outlineColor}`
+      : "none";
+    const before = pseudoCueSignature(child, "::before");
+    const after = pseudoCueSignature(child, "::after");
+    const svg = svgPaintCue(tag, cs);
+    const fwDiff = cs.fontWeight !== hostStyle.fontWeight ? cs.fontWeight : "";
+    const tdDiff =
+      cs.textDecorationLine !== hostStyle.textDecorationLine
+        ? cs.textDecorationLine
+        : "";
+    if (
+      borders ||
+      outline !== "none" ||
+      before !== "none" ||
+      after !== "none" ||
+      svg ||
+      fwDiff ||
+      tdDiff
+    ) {
+      cues.push(
+        `${tag}:b=${borders || "none"};o=${outline};before=${before};after=${after}${svg}${fwDiff ? `;fw=${fwDiff}` : ""}${tdDiff ? `;td=${tdDiff}` : ""}`,
+      );
+    }
+  }
+  return cues.join(",");
+}
+
 function visualStateSignature(el: Element): string {
   const style = getComputedStyle(el);
   const borders = visibleBorderSides(style).join(",");
   const outline = hasVisibleOutline(style)
     ? `${Math.round(parseFloat(style.outlineWidth))}px:${style.outlineStyle}:${style.outlineColor}`
     : "none";
+  const desc = descendantCueSignature(el, style);
   return [
     `bg=${style.backgroundColor}`,
     `fg=${style.color}`,
@@ -133,6 +197,7 @@ function visualStateSignature(el: Element): string {
     `td=${style.textDecorationLine}`,
     `before=${pseudoCueSignature(el, "::before")}`,
     `after=${pseudoCueSignature(el, "::after")}`,
+    ...(desc ? [`desc=${desc}`] : []),
   ].join("|");
 }
 
@@ -157,8 +222,6 @@ function isDisabledControl(el: Element): boolean {
 /**
  * Audits inverted surfaces, custom switches, and active/selected toggle peers
  * under `@media (forced-colors: active)`.
- *
- * @experimental AXM_DEVTOOLS_FORCED_COLORS_STATE
  */
 export function checkForcedColorsState(
   doc: Document = document,
@@ -188,7 +251,6 @@ export function checkForcedColorsState(
             schemaVersion: 1,
             check: "forced-colors-state",
             rule: "forced-colors.inverted-surface-border",
-            feature: "AXM_DEVTOOLS_FORCED_COLORS_STATE",
             severity: "warning",
             confidence: "observed",
             selector: describeElement(el),
@@ -236,7 +298,6 @@ export function checkForcedColorsState(
             schemaVersion: 1,
             check: "forced-colors-state",
             rule: "forced-colors.switch-boundary",
-            feature: "AXM_DEVTOOLS_FORCED_COLORS_STATE",
             severity: "warning",
             confidence: "observed",
             selector: describeElement(sw),
@@ -283,7 +344,6 @@ export function checkForcedColorsState(
               schemaVersion: 1,
               check: "forced-colors-state",
               rule: "forced-colors.active-state-indistinguishable",
-              feature: "AXM_DEVTOOLS_FORCED_COLORS_STATE",
               severity: "warning",
               confidence: "heuristic",
               selector: describeElement(active),

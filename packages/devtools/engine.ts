@@ -35,14 +35,35 @@ import {
   checkSiblingCoherence as runSiblingCoherence,
   type SiblingCoherenceFinding,
 } from "./sibling-coherence.ts";
+import {
+  checkForcedColorsState as runForcedColorsState,
+  type ForcedColorsStateFinding,
+} from "./forced-colors-state.ts";
 import { checkStickyViewport } from "./experimental/sticky-viewport.ts";
 import { checkOpticalGrouping } from "./experimental/optical-grouping.ts";
-import { checkForcedColorsState } from "./experimental/forced-colors-state.ts";
 
+export type {
+  ForcedColorsStateEvidence,
+  ForcedColorsStateFinding,
+} from "./forced-colors-state.ts";
 export type {
   SiblingCoherenceEvidence,
   SiblingCoherenceFinding,
 } from "./sibling-coherence.ts";
+
+/**
+ * Advisory check auditing inverted surfaces, custom switches, and active/selected
+ * toggle peers under `@media (forced-colors: active)` (`AXM_DEVTOOLS_FORCED_COLORS_STATE`).
+ * Dead-code-stripped in build channels above its manifest channel (`beta`/`stable`).
+ */
+export function checkForcedColorsState(
+  doc: Document = document,
+): ForcedColorsStateFinding[] {
+  if (globalThis.__AXM_FEATURE_AXM_DEVTOOLS_FORCED_COLORS_STATE) {
+    return runForcedColorsState(doc);
+  }
+  return [];
+}
 
 /**
  * Advisory check detecting peer `Switcher` rows or flex rows wrapping
@@ -109,28 +130,6 @@ export function availableExperimentalChecks(): readonly InPageCheck[] {
       id: "optical-grouping",
       feature: "AXM_DEVTOOLS_OPTICAL_GROUPING",
       run: (doc) => checkOpticalGrouping(doc),
-    });
-  }
-  if (globalThis.__AXM_FEATURE_AXM_DEVTOOLS_FORCED_COLORS_STATE) {
-    checks.push({
-      id: "forced-colors-state",
-      feature: "AXM_DEVTOOLS_FORCED_COLORS_STATE",
-      precondition: (doc) => {
-        const view = doc.defaultView;
-        if (
-          !view ||
-          typeof view.matchMedia !== "function" ||
-          !view.matchMedia("(forced-colors: active)").matches
-        ) {
-          return {
-            status: "skipped",
-            reason:
-              'Document is not in forced-colors: active mode; emulate forcedColors: "active" to run this check.',
-          };
-        }
-        return null;
-      },
-      run: (doc) => checkForcedColorsState(doc),
     });
   }
   return checks;
@@ -671,6 +670,28 @@ export function runEngineAudit(
       ? [{ check: "sibling-coherence", status: "complete" as const }]
       : []),
   ];
+
+  if (globalThis.__AXM_FEATURE_AXM_DEVTOOLS_FORCED_COLORS_STATE) {
+    const view = doc.defaultView;
+    if (
+      !view ||
+      typeof view.matchMedia !== "function" ||
+      !view.matchMedia("(forced-colors: active)").matches
+    ) {
+      checkStatuses.push({
+        check: "forced-colors-state",
+        status: "skipped",
+        reason:
+          'Document is not in forced-colors: active mode; emulate forcedColors: "active" to run this check.',
+      });
+    } else {
+      findings.push(...checkForcedColorsState(doc));
+      checkStatuses.push({
+        check: "forced-colors-state",
+        status: "complete",
+      });
+    }
+  }
 
   if (options.interaction !== false) {
     try {
