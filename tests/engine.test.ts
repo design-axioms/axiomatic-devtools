@@ -613,6 +613,56 @@ describe("@design-axioms/devtools v0 engine", () => {
         ),
         "broken custom mobile drawer ignoring Escape must fail Layer 1b probe in auditUrl()",
       );
+
+      // 4. Explicit probe: false takes precedence even when probeClicks: true
+      const optedOut = await auditPage(
+        page,
+        { name: "desktop-1280", width: 1280, height: 800, fontScale: 1 },
+        {
+          interaction: true,
+          probe: false,
+          probeClicks: true,
+          checkLatch: false,
+        },
+      );
+      assert.equal(optedOut.interactionProbes, undefined);
+      assert.equal(
+        optedOut.checkStatuses.find((s) => s.check === "interaction-probes")
+          ?.status,
+        "skipped",
+      );
+
+      // 5. Resize probing must not mask a permanent narrow-width layout latch
+      await page.setContent(`<!doctype html>
+        <html>
+          <head><style>body { margin: 0; font-size: 1rem; }</style></head>
+          <body>
+            <div id="latched" data-axm="Switcher" data-axm-arrangement="row">
+              <span>A</span><span>B</span>
+            </div>
+            <script>
+              const el = document.getElementById("latched");
+              window.addEventListener("resize", () => {
+                if (window.innerWidth <= 500) {
+                  el.setAttribute("data-axm-arrangement", "column");
+                }
+              });
+            </script>
+          </body>
+        </html>`);
+      const latchedReport = await auditPage(
+        page,
+        { name: "desktop-1280", width: 1280, height: 800, fontScale: 1 },
+        { interaction: true, probe: true, checkLatch: true },
+      );
+      assert.ok(
+        latchedReport.findings.some(
+          (f) =>
+            f.check === "layout-latch" &&
+            f.rule === "layout.path-independence-latch",
+        ),
+        "layout-latch must capture baseline before resize probe runs so permanent latches are still detected",
+      );
     } finally {
       await browser.close();
     }

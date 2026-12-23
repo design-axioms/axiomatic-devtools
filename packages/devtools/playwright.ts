@@ -351,7 +351,20 @@ export async function auditPage(
 
     const probeEnabled =
       options.interaction !== false &&
+      options.probe !== false &&
       Boolean(options.probe || options.probeClicks);
+
+    // Capture the clean target-width layout baseline BEFORE any behavioral
+    // resize probing runs, so a permanent narrow-width layout latch cannot be
+    // consumed before the path-independence check compares against baseline.
+    let latchBaselineGroups: readonly LayoutGroupSnapshot[] | undefined;
+    if (options.checkLatch && probeEnabled) {
+      const preProbe = await page.evaluate(() =>
+        window.__axmDevtools!.runEngineAudit(document, { interaction: false }),
+      );
+      latchBaselineGroups = preProbe.layoutGroups;
+    }
+
     let interactionProbes: CollectProbesResult | undefined;
     let interactionObserved: ObservedRuntimeEvidence | undefined =
       options.interactionObserved;
@@ -435,8 +448,9 @@ export async function auditPage(
     }
 
     // Check 4: Path-independence latch detection (widen -> return to target and compare decisions)
-    if (options.checkLatch && engine.layoutGroups.length > 0) {
-      const baselineSig = layoutSignature(engine.layoutGroups);
+    const baselineGroups = latchBaselineGroups ?? engine.layoutGroups;
+    if (options.checkLatch && baselineGroups.length > 0) {
+      const baselineSig = layoutSignature(baselineGroups);
       const probeWidth = viewport.width >= 1000 ? 390 : 1440;
       await applyViewport(probeWidth, viewport.height);
       await waitForLayoutSettled(page, probeWidth);
@@ -455,7 +469,7 @@ export async function auditPage(
           selector: "body",
           message: `Path-dependent layout latch detected after sweeping ${viewport.width}px -> ${probeWidth}px -> ${viewport.width}px.`,
           evidence: {
-            before: engine.layoutGroups.map((g) => ({
+            before: baselineGroups.map((g) => ({
               selector: g.selector,
               arrangement: g.arrangement,
               columns: g.columns,
