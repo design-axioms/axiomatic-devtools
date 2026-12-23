@@ -1,5 +1,20 @@
 # Changelog
 
+## Release (2026-12-23)
+
+* @design-axioms/devtools 0.1.0-alpha.10 (minor)
+
+#### :rocket: Enhancement
+* `@design-axioms/devtools`
+  * [#30](https://github.com/design-axioms/axiomatic-devtools/pull/30) Graduate sticky-viewport (#21) to the alpha channel ([@wycats](https://github.com/wycats))
+
+#### :bug: Bug Fix
+* `@design-axioms/devtools`
+  * [#29](https://github.com/design-axioms/axiomatic-devtools/pull/29) Refine nightly sticky-viewport and optical-grouping checks after 5-app calibration ([@wycats](https://github.com/wycats))
+
+#### Committers: 1
+- Yehuda Katz ([@wycats](https://github.com/wycats))
+
 ## Release (2026-12-22)
 
 * @design-axioms/devtools 0.1.0-alpha.9 (minor)

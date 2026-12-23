@@ -2,13 +2,17 @@
   "solution": {
     "@design-axioms/devtools": {
       "impact": "minor",
-      "oldVersion": "0.1.0-alpha.8",
-      "newVersion": "0.1.0-alpha.9",
+      "oldVersion": "0.1.0-alpha.9",
+      "newVersion": "0.1.0-alpha.10",
       "tagName": "alpha",
       "constraints": [
         {
           "impact": "minor",
           "reason": "Appears in changelog section :rocket: Enhancement"
+        },
+        {
+          "impact": "patch",
+          "reason": "Appears in changelog section :bug: Bug Fix"
         }
       ],
       "pkgJSONPath": "./packages/devtools/package.json"
@@ -17,5 +21,5 @@
       "oldVersion": "0.1.0-alpha.7"
     }
   },
-  "description": "## Release (2026-12-22)\n\n* @design-axioms/devtools 0.1.0-alpha.9 (minor)\n\n#### :rocket: Enhancement\n* `@design-axioms/devtools`\n  * [#27](https://github.com/design-axioms/axiomatic-devtools/pull/27) Graduate forced-colors-state to alpha and bump interaction to 0.1.0-alpha.9 ([@wycats](https://github.com/wycats))\n\n#### Committers: 1\n- Yehuda Katz ([@wycats](https://github.com/wycats))\n"
+  "description": "## Release (2026-12-23)\n\n* @design-axioms/devtools 0.1.0-alpha.10 (minor)\n\n#### :rocket: Enhancement\n* `@design-axioms/devtools`\n  * [#30](https://github.com/design-axioms/axiomatic-devtools/pull/30) Graduate sticky-viewport (#21) to the alpha channel ([@wycats](https://github.com/wycats))\n\n#### :bug: Bug Fix\n* `@design-axioms/devtools`\n  * [#29](https://github.com/design-axioms/axiomatic-devtools/pull/29) Refine nightly sticky-viewport and optical-grouping checks after 5-app calibration ([@wycats](https://github.com/wycats))\n\n#### Committers: 1\n- Yehuda Katz ([@wycats](https://github.com/wycats))\n"
 }
