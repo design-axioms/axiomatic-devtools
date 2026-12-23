@@ -488,4 +488,183 @@ describe("@design-axioms/devtools v0 engine", () => {
       await browser.close();
     }
   });
+
+  it("keeps auditPage() probe: false by default (CheckStatus skipped) and runs Layer 1b probes via auditPage({ probe: true }) and auditUrl()", async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 1280, height: 800 },
+      });
+      await page.route("http://layer1b.local/", (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "text/html",
+          body: `<!doctype html>
+            <html>
+              <head>
+                <meta name="viewport" content="width=device-width, initial-scale=1">
+                <style>
+                  body { margin: 0; font-size: 1rem; }
+                  button { min-width: 44px; min-height: 44px; }
+                  #mobile-drawer-btn { display: none; }
+                  @media (max-width: 500px) { #mobile-drawer-btn { display: inline-block; } }
+                </style>
+              </head>
+              <body>
+                <button type="button" id="desktop-pop-btn" popovertarget="desktop-pop">Desktop</button>
+                <div id="desktop-pop" popover="auto" role="dialog" aria-label="Desktop">
+                  <button type="button">Close me</button>
+                </div>
+                <button type="button" id="mobile-drawer-btn" aria-controls="broken-drawer" aria-expanded="false"
+                  onclick="document.getElementById('broken-drawer').style.display='block'; this.setAttribute('aria-expanded','true')">
+                  Drawer
+                </button>
+                <div id="broken-drawer" role="dialog" aria-label="Broken drawer" style="display:none">
+                  <button type="button">Inside</button>
+                </div>
+              </body>
+            </html>`,
+        }),
+      );
+
+      await page.goto("http://layer1b.local/");
+
+      // 1. auditPage() defaults to probe: false and records CheckStatus "skipped"
+      const staticOnly = await auditPage(
+        page,
+        { name: "desktop-1280", width: 1280, height: 800, fontScale: 1 },
+        { interaction: true, checkLatch: false },
+      );
+      assert.equal(staticOnly.interactionProbes, undefined);
+      assert.equal(
+        staticOnly.checkStatuses.find((s) => s.check === "interaction-probes")
+          ?.status,
+        "skipped",
+      );
+
+      // 2. auditPage({ probe: true }) runs Layer 1b probes reusing the bundled interaction auditor
+      const probed = await auditPage(
+        page,
+        { name: "desktop-1280", width: 1280, height: 800, fontScale: 1 },
+        { interaction: true, probe: true, checkLatch: false },
+      );
+      assert.equal(
+        await page.evaluate(
+          () =>
+            window.__axmLoadedAuditor ===
+            window.__axmDevtools?.interactionAuditor,
+        ),
+        true,
+        "probe: true should reuse the interactionAuditor bundled inside engine.iife.js instead of double-injecting",
+      );
+      assert.equal(probed.interactionProbes?.resizeChecked, true);
+      assert.equal(probed.interactionProbes?.overlayProbed, true);
+      assert.equal(
+        probed.interactionProbes?.overlayTriggerKey,
+        "#desktop-pop-btn",
+      );
+      assert.equal(
+        probed.checkStatuses.find((s) => s.check === "interaction-probes")
+          ?.status,
+        "complete",
+      );
+      assert.equal(
+        probed.findings.some(
+          (f) => f.rule === "interaction.native-close-request",
+        ),
+        false,
+        "valid native popover should pass CloseRequest probe",
+      );
+
+      // 3. auditUrl() defaults to probe: true, runs resize once, and probes newly visible mobile drawer
+      const multi = await auditUrl(
+        page,
+        "http://layer1b.local/",
+        [
+          { name: "desktop-1280", width: 1280, height: 800, fontScale: 1 },
+          {
+            name: "mobile-390",
+            width: 390,
+            height: 844,
+            fontScale: 1,
+            pointer: "coarse",
+          },
+        ],
+        { checkLatch: false },
+      );
+      const desktopRep = multi.reports[0]!;
+      const mobileRep = multi.reports[1]!;
+      assert.equal(desktopRep.interactionProbes?.resizeChecked, true);
+      assert.equal(
+        mobileRep.interactionProbes?.resizeChecked,
+        false,
+        "auditUrl() should run state-survives-resize once per sweep",
+      );
+      assert.equal(
+        mobileRep.interactionProbes?.overlayTriggerKey,
+        "#mobile-drawer-btn",
+        "auditUrl() should deduplicate desktop trigger and probe newly visible mobile drawer",
+      );
+      assert.ok(
+        mobileRep.findings.some(
+          (f) =>
+            f.rule === "interaction.native-close-request" &&
+            f.severity === "error",
+        ),
+        "broken custom mobile drawer ignoring Escape must fail Layer 1b probe in auditUrl()",
+      );
+
+      // 4. Explicit probe: false takes precedence even when probeClicks: true
+      const optedOut = await auditPage(
+        page,
+        { name: "desktop-1280", width: 1280, height: 800, fontScale: 1 },
+        {
+          interaction: true,
+          probe: false,
+          probeClicks: true,
+          checkLatch: false,
+        },
+      );
+      assert.equal(optedOut.interactionProbes, undefined);
+      assert.equal(
+        optedOut.checkStatuses.find((s) => s.check === "interaction-probes")
+          ?.status,
+        "skipped",
+      );
+
+      // 5. Resize probing must not mask a permanent narrow-width layout latch
+      await page.setContent(`<!doctype html>
+        <html>
+          <head><style>body { margin: 0; font-size: 1rem; }</style></head>
+          <body>
+            <div id="latched" data-axm="Switcher" data-axm-arrangement="row">
+              <span>A</span><span>B</span>
+            </div>
+            <script>
+              const el = document.getElementById("latched");
+              window.addEventListener("resize", () => {
+                if (window.innerWidth <= 500) {
+                  el.setAttribute("data-axm-arrangement", "column");
+                }
+              });
+            </script>
+          </body>
+        </html>`);
+      const latchedReport = await auditPage(
+        page,
+        { name: "desktop-1280", width: 1280, height: 800, fontScale: 1 },
+        { interaction: true, probe: true, checkLatch: true },
+      );
+      assert.ok(
+        latchedReport.findings.some(
+          (f) =>
+            f.check === "layout-latch" &&
+            f.rule === "layout.path-independence-latch",
+        ),
+        "layout-latch must capture baseline before resize probe runs so permanent latches are still detected",
+      );
+    } finally {
+      await browser.close();
+    }
+  });
 });
