@@ -579,8 +579,7 @@ export async function auditUrl(
           ? baseProbeCfg.resize && !resizeProbed
           : !resizeProbed && (vp.fontScale ?? 1) === 1;
       const shouldProbeClicks =
-        (baseProbeCfg.probeClicks ?? pageOpts.probeClicks ?? false) &&
-        !resizeProbed;
+        baseProbeCfg.probeClicks ?? pageOpts.probeClicks ?? false;
       vpProbe = {
         ...baseProbeCfg,
         resize: shouldResize,
