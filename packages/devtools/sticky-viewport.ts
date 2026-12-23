@@ -1,13 +1,15 @@
 /**
- * Nightly experimental check: Sticky header viewport-share & `scroll-padding-top` audit.
+ * Sticky header viewport-share & `scroll-padding-top` audit (alpha default check).
  *
- * @experimental AXM_DEVTOOLS_STICKY_VIEWPORT
+ * Audits visible `position: sticky` / `position: fixed` top headers for excessive
+ * viewport height share and missing or insufficient `html scroll-padding-top` on
+ * document-scrolling pages (`AXM_DEVTOOLS_STICKY_VIEWPORT`).
  */
 import {
   attachElementRef,
   describeElement,
   type DevtoolsFinding,
-} from "../types.ts";
+} from "./types.ts";
 
 export interface StickyViewportEvidence extends Record<string, unknown> {
   readonly stickyHeightPx: number;
@@ -83,8 +85,6 @@ function isDocumentScrollable(doc: Document): boolean {
  *   2. Missing or insufficient `scroll-padding-top` on `html` relative to sticky height
  *      (when the document scrolls vertically, or when `html scroll-padding-top` is explicitly
  *      set to a positive value smaller than the sticky header)
- *
- * @experimental AXM_DEVTOOLS_STICKY_VIEWPORT
  */
 export function checkStickyViewport(
   doc: Document = document,
@@ -133,7 +133,6 @@ export function checkStickyViewport(
             schemaVersion: 1,
             check: "sticky-viewport",
             rule: "sticky-viewport.share",
-            feature: "AXM_DEVTOOLS_STICKY_VIEWPORT",
             severity: share > 0.35 ? "error" : "warning",
             confidence: "confirmed",
             selector: describeElement(el),
@@ -152,7 +151,6 @@ export function checkStickyViewport(
             schemaVersion: 1,
             check: "sticky-viewport",
             rule: "sticky-viewport.scroll-padding",
-            feature: "AXM_DEVTOOLS_STICKY_VIEWPORT",
             severity: "warning",
             confidence: "observed",
             selector: describeElement(el),

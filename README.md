@@ -8,16 +8,16 @@ Cross-pillar audit engine, Playwright runner, live browser overlay, and CLI for 
 2. **Zoom readiness (`zoom-readiness`)** — inspects stylesheet `px` vs. `rem` usage and verifies real `200%` root font-size scaling delta across viewports.
 3. **Spacing Algebra & Layout telemetry (`gap-inversion`)** — reports live `[data-axm]` group state (`Stack`, `Shelf`, `Cluster`, `Switcher`, `Grid`, `PairList`, `Shell`, `InlineSwitcher`) and flags open vertical nesting where `inner rowGap > outer rowGap` without an intervening `[data-axm-enclosure]`.
 4. **Sibling coherence (`sibling-coherence`, `AXM_DEVTOOLS_SIBLING_COHERENCE`, `channel: "alpha"`)** — advisory check detecting repeated rows/cards where peer `Switcher`s or flex rows wrap inconsistently.
-5. **Path-independence latch & `ResizeObserver` loop detection (`layout-latch`, `resize-observer-loop`)** — sweeps viewport width away and back to verify mode-independent convergence.
-6. **Unified Interaction audit (`interaction`)** — runs `@design-axioms/interaction`'s visible-only target, scroll-reachability (`scrollable-region-focusable`), and accessibility auditor alongside layout checks.
+5. **Forced-Colors state (`forced-colors-state`, `AXM_DEVTOOLS_FORCED_COLORS_STATE`, `channel: "alpha"`)** — audits inverted spotlight surfaces, custom switches, and active/selected toggle peers under `@media (forced-colors: active)` (records `CheckStatus: "skipped"` when `forced-colors: active` is not emulated).
+6. **Sticky viewport (`sticky-viewport`, `AXM_DEVTOOLS_STICKY_VIEWPORT`, `channel: "alpha"`)** — flags document-level sticky/fixed top headers consuming too much viewport height or exceeding `html scroll-padding-top` on scrollable documents.
+7. **Path-independence latch & `ResizeObserver` loop detection (`layout-latch`, `resize-observer-loop`)** — sweeps viewport width away and back to verify mode-independent convergence.
+8. **Unified Interaction audit (`interaction`)** — runs `@design-axioms/interaction`'s visible-only target, scroll-reachability (`scrollable-region-focusable`), and accessibility auditor alongside layout checks.
 
 ## Nightly experimental checks (`@design-axioms/devtools@nightly`)
 
 Feature flags in [`packages/devtools/features.json`](./packages/devtools/features.json) use an ordered release-channel ladder (`off` < `nightly` < `alpha` < `beta` < `stable`, with future `lts` soak above `stable`). Nightly builds compile in `nightly` checks behind explicit opt-in activation (`--experimental` in the CLI, `{ experimental: true | [...] }` in `runEngineAudit` / `auditPage` / `auditUrl`, or the **Nightly** toggle in `<axm-devtools>`). On `alpha`, `beta`, and `stable` builds these modules are physically stripped out of the bundle, and requesting them records a `CheckStatus` of `"unsupported"` instead of silently reporting zero findings:
 
-- **`AXM_DEVTOOLS_STICKY_VIEWPORT` (`sticky-viewport`)** — flags sticky/fixed headers consuming too much viewport height or missing `scroll-padding-top`.
 - **`AXM_DEVTOOLS_OPTICAL_GROUPING` (`optical-grouping`)** — detects invisible hit-box / leading air collapsing ink-to-ink Gestalt contrast in dense vertical interactive lists lacking a non-proximity cue (indent step, rail, enclosure, or divider).
-- **`AXM_DEVTOOLS_FORCED_COLORS_STATE` (`forced-colors-state`)** — audits inverted spotlight surfaces, custom switches, and active/selected toggle peers under `@media (forced-colors: active)` (records `CheckStatus: "skipped"` when `forced-colors: active` is not emulated).
 
 ## CLI
 

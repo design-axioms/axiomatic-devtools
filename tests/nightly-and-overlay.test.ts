@@ -148,13 +148,13 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
     const hasAlpha = channel === "nightly" || channel === "alpha";
     if (!isNightly) {
       const forbiddenTokens = [
-        "sticky-viewport",
         "optical-grouping",
-        "AXM_DEVTOOLS_STICKY_VIEWPORT",
         "AXM_DEVTOOLS_OPTICAL_GROUPING",
         ...(hasAlpha
           ? []
           : [
+              "sticky-viewport.share",
+              "sticky-viewport.scroll-padding",
               "sibling-coherence.mixed-switcher",
               "forced-colors.inverted-surface-border",
               "forced-colors.switch-boundary",
@@ -229,6 +229,24 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
             ? "alpha-channel sibling-coherence must run by default on alpha builds without a nightly feature badge"
             : "alpha-channel sibling-coherence must be stripped from beta/stable builds",
         );
+        assert.equal(
+          report.findings.some(
+            (f) => f.rule === "sticky-viewport.share" && !f.feature,
+          ),
+          hasAlpha,
+          hasAlpha
+            ? "alpha-channel sticky-viewport.share must run by default on alpha builds without a nightly feature badge"
+            : "alpha-channel sticky-viewport.share must be stripped from beta/stable builds",
+        );
+        assert.equal(
+          report.findings.some(
+            (f) => f.rule === "sticky-viewport.scroll-padding" && !f.feature,
+          ),
+          hasAlpha,
+          hasAlpha
+            ? "alpha-channel sticky-viewport.scroll-padding must run by default on alpha builds without a nightly feature badge"
+            : "alpha-channel sticky-viewport.scroll-padding must be stripped from beta/stable builds",
+        );
         assert.ok(
           report.checkStatuses.some((s) => s.status === "unsupported"),
           "non-nightly build must report CheckStatus 'unsupported' when experimental checks are requested",
@@ -249,14 +267,16 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
 
       assert.equal(report.engine.channel, "nightly");
       assert.ok(
-        report.findings.some((f) => f.rule === "sticky-viewport.share"),
-        "nightly auditPage should flag sticky-viewport.share",
+        report.findings.some(
+          (f) => f.rule === "sticky-viewport.share" && !f.feature,
+        ),
+        "graduated sticky-viewport.share should run as a default check on nightly too",
       );
       assert.ok(
         report.findings.some(
-          (f) => f.rule === "sticky-viewport.scroll-padding",
+          (f) => f.rule === "sticky-viewport.scroll-padding" && !f.feature,
         ),
-        "nightly auditPage should flag sticky-viewport.scroll-padding",
+        "graduated sticky-viewport.scroll-padding should run as a default check on nightly too",
       );
       assert.ok(
         report.findings.some(
@@ -273,9 +293,12 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         "nightly auditPage should detect optical-grouping.collapse on plain flex lists too",
       );
 
-      // Nightly overlay exposes the Nightly toggle and surfaces experimental findings on click.
+      // Nightly overlay shows graduated alpha checks immediately and reveals nightly checks on click.
       const overlay = await mountOverlay(page);
       await overlay.getByRole("button", { name: /Axm/ }).click();
+      const beforeNightlyText = await overlay.getByRole("tabpanel").innerText();
+      assert.match(beforeNightlyText, /sticky-viewport/);
+      assert.doesNotMatch(beforeNightlyText, /optical-grouping\.collapse/);
       const nightlyToggle = overlay.getByRole("button", {
         name: "Nightly",
         exact: true,
@@ -286,7 +309,7 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
       assert.equal(await nightlyToggle.getAttribute("aria-pressed"), "true");
       const findingsText = await overlay.getByRole("tabpanel").innerText();
       assert.match(findingsText, /optical-grouping\.collapse/);
-      assert.match(findingsText, /sticky-viewport\.share/);
+      assert.match(findingsText, /sticky-viewport/);
     } finally {
       await browser.close();
     }
@@ -342,8 +365,9 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
     }
   });
 
-  it("scopes sticky-viewport to document scrollbars and ignores inner-pane sticky bars and locked-viewport shells", async () => {
-    if (process.env.AXM_CHANNEL !== "nightly") return;
+  it("scopes sticky-viewport to document scrollbars and ignores inner-pane sticky bars and locked-viewport shells on alpha and nightly (and strips it on beta/stable)", async () => {
+    const channel = process.env.AXM_CHANNEL ?? "alpha";
+    const hasAlpha = channel === "nightly" || channel === "alpha";
     const browser = await chromium.launch({ headless: true });
     try {
       const page = await browser.newPage({
@@ -367,7 +391,6 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         {
           interaction: false,
           checkLatch: false,
-          experimental: ["sticky-viewport"],
         },
       );
       assert.equal(
@@ -377,7 +400,7 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         "locked-viewport app shell and inner-pane sticky header must emit 0 sticky-viewport findings",
       );
 
-      // 2. Document-scrolling page with 48px sticky header and scroll-padding-top: 0 -> flags scroll-padding.
+      // 2. Document-scrolling page with 48px sticky header and scroll-padding-top: 0 -> flags scroll-padding on alpha/nightly.
       await page.setContent(`<!doctype html>
         <html>
           <body style="margin:0">
@@ -391,19 +414,22 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         {
           interaction: false,
           checkLatch: false,
-          experimental: ["sticky-viewport"],
         },
       );
-      assert.ok(
+      assert.equal(
         docReport.findings.some(
           (f) =>
             f.rule === "sticky-viewport.scroll-padding" &&
-            f.selector === "header#doc-bar",
+            f.selector === "header#doc-bar" &&
+            !f.feature,
         ),
-        "scrollable document with sticky header and scroll-padding-top: 0 must flag sticky-viewport.scroll-padding",
+        hasAlpha,
+        hasAlpha
+          ? "scrollable document with sticky header and scroll-padding-top: 0 must flag sticky-viewport.scroll-padding by default on alpha/nightly"
+          : "beta/stable builds must strip alpha-channel sticky-viewport",
       );
 
-      // 3. Non-scrolling page with stale positive scroll-padding-top < sticky height -> still flags.
+      // 3. Non-scrolling page with stale positive scroll-padding-top < sticky height -> still flags on alpha/nightly.
       await page.setContent(`<!doctype html>
         <html style="scroll-padding-top: 20px">
           <body style="margin:0">
@@ -417,16 +443,19 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         {
           interaction: false,
           checkLatch: false,
-          experimental: ["sticky-viewport"],
         },
       );
-      assert.ok(
+      assert.equal(
         staleReport.findings.some(
           (f) =>
             f.rule === "sticky-viewport.scroll-padding" &&
-            f.selector === "header#short-bar",
+            f.selector === "header#short-bar" &&
+            !f.feature,
         ),
-        "insufficient positive scroll-padding-top should still be flagged even on short pages",
+        hasAlpha,
+        hasAlpha
+          ? "insufficient positive scroll-padding-top should still be flagged even on short pages"
+          : "beta/stable builds must strip alpha-channel sticky-viewport",
       );
     } finally {
       await browser.close();

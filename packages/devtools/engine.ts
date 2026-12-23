@@ -39,7 +39,11 @@ import {
   checkForcedColorsState as runForcedColorsState,
   type ForcedColorsStateFinding,
 } from "./forced-colors-state.ts";
-import { checkStickyViewport } from "./experimental/sticky-viewport.ts";
+import {
+  checkStickyViewport as runStickyViewport,
+  type StickyViewportFinding,
+  type StickyViewportOptions,
+} from "./sticky-viewport.ts";
 import { checkOpticalGrouping } from "./experimental/optical-grouping.ts";
 
 export type {
@@ -50,6 +54,27 @@ export type {
   SiblingCoherenceEvidence,
   SiblingCoherenceFinding,
 } from "./sibling-coherence.ts";
+export type {
+  StickyViewportEvidence,
+  StickyViewportFinding,
+  StickyViewportOptions,
+} from "./sticky-viewport.ts";
+
+/**
+ * Advisory check auditing visible top-anchored sticky/fixed headers for excessive
+ * viewport share and missing or insufficient `html scroll-padding-top`
+ * (`AXM_DEVTOOLS_STICKY_VIEWPORT`). Dead-code-stripped in build channels above
+ * its manifest channel (`beta`/`stable`).
+ */
+export function checkStickyViewport(
+  doc: Document = document,
+  options: StickyViewportOptions = {},
+): StickyViewportFinding[] {
+  if (globalThis.__AXM_FEATURE_AXM_DEVTOOLS_STICKY_VIEWPORT) {
+    return runStickyViewport(doc, options);
+  }
+  return [];
+}
 
 /**
  * Advisory check auditing inverted surfaces, custom switches, and active/selected
@@ -118,13 +143,6 @@ export function buildChannel(): BuildChannel {
  */
 export function availableExperimentalChecks(): readonly InPageCheck[] {
   const checks: InPageCheck[] = [];
-  if (globalThis.__AXM_FEATURE_AXM_DEVTOOLS_STICKY_VIEWPORT) {
-    checks.push({
-      id: "sticky-viewport",
-      feature: "AXM_DEVTOOLS_STICKY_VIEWPORT",
-      run: (doc) => checkStickyViewport(doc),
-    });
-  }
   if (globalThis.__AXM_FEATURE_AXM_DEVTOOLS_OPTICAL_GROUPING) {
     checks.push({
       id: "optical-grouping",
@@ -654,12 +672,16 @@ export function runEngineAudit(
     globalThis.__AXM_FEATURE_AXM_DEVTOOLS_SIBLING_COHERENCE
       ? checkSiblingCoherence(doc)
       : [];
+  const stickyViewport = globalThis.__AXM_FEATURE_AXM_DEVTOOLS_STICKY_VIEWPORT
+    ? checkStickyViewport(doc)
+    : [];
 
   const findings: DevtoolsFinding[] = [
     ...overflow.findings,
     ...zoom.findings,
     ...layout.findings,
     ...siblingCoherence,
+    ...stickyViewport,
   ];
   const checkStatuses: CheckStatus[] = [
     { check: "overflow-document", status: "complete" },
@@ -668,6 +690,9 @@ export function runEngineAudit(
     { check: "gap-inversion", status: "complete" },
     ...(globalThis.__AXM_FEATURE_AXM_DEVTOOLS_SIBLING_COHERENCE
       ? [{ check: "sibling-coherence", status: "complete" as const }]
+      : []),
+    ...(globalThis.__AXM_FEATURE_AXM_DEVTOOLS_STICKY_VIEWPORT
+      ? [{ check: "sticky-viewport", status: "complete" as const }]
       : []),
   ];
 
