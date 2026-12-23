@@ -342,6 +342,239 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
     }
   });
 
+  it("scopes sticky-viewport to document scrollbars and ignores inner-pane sticky bars and locked-viewport shells", async () => {
+    if (process.env.AXM_CHANNEL !== "nightly") return;
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 1024, height: 600 },
+      });
+
+      // 1. Locked-viewport app shell with fixed toolbar + tall inner-pane sticky header -> 0 findings.
+      await page.setContent(`<!doctype html>
+        <html style="overflow:hidden;height:100vh">
+          <body style="margin:0;height:100vh;overflow:hidden;display:flex;flex-direction:column">
+            <header id="app-bar" style="position:fixed;top:0;left:0;right:0;height:48px">Toolbar</header>
+            <main style="margin-top:48px;flex:1;overflow-y:auto">
+              <div id="pane-sticky" style="position:sticky;top:0;height:200px;width:100%">Pane header</div>
+              <div style="height:2000px">Long pane body</div>
+            </main>
+          </body>
+        </html>`);
+      const shellReport = await auditPage(
+        page,
+        { name: "desktop-1024", width: 1024, height: 600, fontScale: 1 },
+        {
+          interaction: false,
+          checkLatch: false,
+          experimental: ["sticky-viewport"],
+        },
+      );
+      assert.equal(
+        shellReport.findings.filter((f) => f.check === "sticky-viewport")
+          .length,
+        0,
+        "locked-viewport app shell and inner-pane sticky header must emit 0 sticky-viewport findings",
+      );
+
+      // 2. Document-scrolling page with 48px sticky header and scroll-padding-top: 0 -> flags scroll-padding.
+      await page.setContent(`<!doctype html>
+        <html>
+          <body style="margin:0">
+            <header id="doc-bar" style="position:sticky;top:0;height:48px;width:100%">Site header</header>
+            <main style="height:2000px">Scrollable document</main>
+          </body>
+        </html>`);
+      const docReport = await auditPage(
+        page,
+        { name: "desktop-1024", width: 1024, height: 600, fontScale: 1 },
+        {
+          interaction: false,
+          checkLatch: false,
+          experimental: ["sticky-viewport"],
+        },
+      );
+      assert.ok(
+        docReport.findings.some(
+          (f) =>
+            f.rule === "sticky-viewport.scroll-padding" &&
+            f.selector === "header#doc-bar",
+        ),
+        "scrollable document with sticky header and scroll-padding-top: 0 must flag sticky-viewport.scroll-padding",
+      );
+
+      // 3. Non-scrolling page with stale positive scroll-padding-top < sticky height -> still flags.
+      await page.setContent(`<!doctype html>
+        <html style="scroll-padding-top: 20px">
+          <body style="margin:0">
+            <header id="short-bar" style="position:sticky;top:0;height:48px;width:100%">Short page</header>
+            <main style="height:100px">Does not scroll</main>
+          </body>
+        </html>`);
+      const staleReport = await auditPage(
+        page,
+        { name: "desktop-1024", width: 1024, height: 600, fontScale: 1 },
+        {
+          interaction: false,
+          checkLatch: false,
+          experimental: ["sticky-viewport"],
+        },
+      );
+      assert.ok(
+        staleReport.findings.some(
+          (f) =>
+            f.rule === "sticky-viewport.scroll-padding" &&
+            f.selector === "header#short-bar",
+        ),
+        "insufficient positive scroll-padding-top should still be flagged even on short pages",
+      );
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it("handles block-flow wrapped disclosure trees, row border-bottom dividers, tall section bands, and tight glyph ink bounds in optical-grouping", async () => {
+    if (process.env.AXM_CHANNEL !== "nightly") return;
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 800, height: 900 },
+      });
+
+      // 1. Collapsed wrapped disclosure tree (block flow + display:contents + 2-col grid branch) -> caught.
+      await page.setContent(`<!doctype html>
+        <html>
+          <head>
+            <style>
+              body { margin: 0; font: 14px/1.3 system-ui, sans-serif; }
+              ul { list-style: none; margin: 0; padding: 0; }
+              .tree-branch { display: grid; grid-template-columns: 24px 1fr; }
+              .tree-branch > details { display: contents; }
+              .tree-branch > details > ul { grid-column: 1 / -1; }
+              a { display: flex; align-items: center; min-height: 36px; text-decoration: none; }
+              li { margin-block: 2px; }
+            </style>
+          </head>
+          <body>
+            <nav>
+              <ul>
+                <li>
+                  <details open>
+                    <summary>Pillars</summary>
+                    <ul>
+                      <li class="tree-branch">
+                        <a href="#layout">Layout</a>
+                        <details open>
+                          <summary aria-label="Toggle"></summary>
+                          <ul id="collapsed-subnav">
+                            <li><a href="#stack">Stack</a></li>
+                            <li><a href="#grid">Grid</a></li>
+                            <li><a href="#cluster">Cluster</a></li>
+                          </ul>
+                        </details>
+                      </li>
+                    </ul>
+                  </details>
+                </li>
+                <li><a href="#api">API Reference</a></li>
+              </ul>
+            </nav>
+          </body>
+        </html>`);
+
+      const collapsedReport = await auditPage(
+        page,
+        { name: "desktop-800", width: 800, height: 900, fontScale: 1 },
+        {
+          interaction: false,
+          checkLatch: false,
+          experimental: ["optical-grouping"],
+        },
+      );
+      assert.ok(
+        collapsedReport.findings.some(
+          (f) =>
+            f.rule === "optical-grouping.collapse" &&
+            f.selector === "ul#collapsed-subnav",
+        ),
+        "collapsed wrapped disclosure tree should trigger optical-grouping.collapse",
+      );
+
+      // Adding a group-level indent step + border-inline-start rail resolves the collapse.
+      await page.addStyleTag({
+        content: `ul#collapsed-subnav { margin-left: 8px; padding-left: 8px; border-left: 1px solid #999; }`,
+      });
+      const cuedReport = await auditPage(
+        page,
+        { name: "desktop-800", width: 800, height: 900, fontScale: 1 },
+        {
+          interaction: false,
+          checkLatch: false,
+          experimental: ["optical-grouping"],
+        },
+      );
+      assert.equal(
+        cuedReport.findings.some((f) => f.check === "optical-grouping"),
+        false,
+        "group-level indent and guide rail should clear optical-grouping.collapse",
+      );
+
+      // 2. Row border-bottom dividers, tall <section> bands, and wrapped rows with minimal box air -> 0 false positives.
+      await page.setContent(`<!doctype html>
+        <html>
+          <head>
+            <style>
+              body { margin: 0; font: 14px/1.5 system-ui, sans-serif; }
+              .divided-list { list-style: none; margin: 0; padding: 0; }
+              .divided-list li { padding-block: 10px; }
+              .divided-list li:not(:last-child) { border-bottom: 1px solid #ccc; }
+              .main-col { display: block; }
+              .band { height: 260px; margin-bottom: 24px; padding: 16px; }
+              .rail-rows { display: flex; flex-direction: column; gap: 6px; width: 220px; }
+              .rail-row { padding-block: 0; }
+            </style>
+          </head>
+          <body>
+            <div class="main-col">
+              <section class="band">
+                <h2>Recent</h2>
+                <ul class="divided-list">
+                  <li><a href="#1">First item</a></li>
+                  <li><a href="#2">Second item</a></li>
+                </ul>
+                <button type="button" style="margin-top: 8px">Show more</button>
+              </section>
+              <section class="band">
+                <div class="rail-rows">
+                  <div class="rail-row"><a href="#a">Wrapped entry title that spans two lines cleanly</a></div>
+                  <div class="rail-row"><a href="#b">Another wrapped entry title that spans two lines</a></div>
+                </div>
+                <div style="margin-top: 4px">commit-hash</div>
+              </section>
+            </div>
+          </body>
+        </html>`);
+
+      const cleanReport = await auditPage(
+        page,
+        { name: "desktop-800", width: 800, height: 900, fontScale: 1 },
+        {
+          interaction: false,
+          checkLatch: false,
+          experimental: ["optical-grouping"],
+        },
+      );
+      assert.equal(
+        cleanReport.findings.filter((f) => f.check === "optical-grouping")
+          .length,
+        0,
+        "row border-bottom dividers, tall section bands, and compact wrapped rows must not false-positive",
+      );
+    } finally {
+      await browser.close();
+    }
+  });
+
   it("detects Forced-Colors state and control-boundary loss under forcedColors: true on alpha and nightly (and strips it on beta/stable)", async () => {
     const channel = process.env.AXM_CHANNEL ?? "alpha";
     const hasAlpha = channel === "nightly" || channel === "alpha";

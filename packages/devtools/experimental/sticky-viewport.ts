@@ -23,10 +23,66 @@ export interface StickyViewportOptions {
   readonly maxViewportShare?: number;
 }
 
+function isScrollContainerOverflow(value: string): boolean {
+  return (
+    value === "auto" ||
+    value === "scroll" ||
+    value === "hidden" ||
+    value === "clip"
+  );
+}
+
+/**
+ * Returns true when `position: sticky` on `el` is scoped to an inner scroll
+ * container rather than the document viewport.
+ */
+function hasInnerStickyScrollContainer(
+  el: Element,
+  doc: Document,
+  viewportHeight: number,
+): boolean {
+  let current = el.parentElement;
+  while (current && current !== doc.body && current !== doc.documentElement) {
+    const s = getComputedStyle(current);
+    if (
+      isScrollContainerOverflow(s.overflowY) &&
+      (current.scrollHeight > current.clientHeight + 1 ||
+        current.clientHeight < viewportHeight - 16)
+    ) {
+      return true;
+    }
+    current = current.parentElement;
+  }
+  return false;
+}
+
+/**
+ * Returns true when the root document itself can scroll vertically.
+ * Locked-viewport app shells (`overflow-y: hidden` or non-overflowing
+ * `height: 100vh`) do not scroll the document root, so `html scroll-padding-top`
+ * is not required unless already configured to an insufficient positive value.
+ */
+function isDocumentScrollable(doc: Document): boolean {
+  const rootStyle = getComputedStyle(doc.documentElement);
+  if (rootStyle.overflowY === "hidden" || rootStyle.overflowY === "clip") {
+    return false;
+  }
+  const scrollingEl = doc.scrollingElement ?? doc.documentElement;
+  if (scrollingEl === doc.body) {
+    const bodyStyle = getComputedStyle(doc.body);
+    if (bodyStyle.overflowY === "hidden" || bodyStyle.overflowY === "clip") {
+      return false;
+    }
+  }
+  return scrollingEl.scrollHeight > scrollingEl.clientHeight + 1;
+}
+
 /**
  * Audits visible `position: sticky` / `position: fixed` top headers for:
  *   1. Excessive viewport height share (`stickyHeight / viewportHeight > maxViewportShare`)
  *   2. Missing or insufficient `scroll-padding-top` on `html` relative to sticky height
+ *      (when the document scrolls vertically, or when `html scroll-padding-top` is explicitly
+ *      set to a positive value smaller than the sticky header)
  *
  * @experimental AXM_DEVTOOLS_STICKY_VIEWPORT
  */
@@ -41,6 +97,8 @@ export function checkStickyViewport(
   const scrollPaddingTopPx =
     Number.parseFloat(getComputedStyle(doc.documentElement).scrollPaddingTop) ||
     0;
+  const checkScrollPadding =
+    isDocumentScrollable(doc) || scrollPaddingTopPx > 0;
   const findings: StickyViewportFinding[] = [];
 
   for (const el of Array.from(doc.body.querySelectorAll("*"))) {
@@ -48,6 +106,13 @@ export function checkStickyViewport(
     const style = getComputedStyle(el);
     if (style.display === "none" || style.visibility === "hidden") continue;
     if (style.position !== "sticky" && style.position !== "fixed") continue;
+    // Skip `position: sticky` bars scoped to inner scrollable panes rather than the document root.
+    if (
+      style.position === "sticky" &&
+      hasInnerStickyScrollContainer(el, doc, viewportHeight)
+    ) {
+      continue;
+    }
     const rect = el.getBoundingClientRect();
     // Only inspect top-anchored chrome bars spanning most of the viewport width
     if (rect.height <= 0 || rect.top > 32) continue;
@@ -80,7 +145,7 @@ export function checkStickyViewport(
       );
     }
 
-    if (scrollPaddingTopPx + 2 < rect.height) {
+    if (checkScrollPadding && scrollPaddingTopPx + 2 < rect.height) {
       findings.push(
         attachElementRef(
           {
