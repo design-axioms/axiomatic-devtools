@@ -11,7 +11,7 @@ Cross-pillar audit engine, Playwright runner, live browser overlay, and CLI for 
 5. **Forced-Colors state (`forced-colors-state`, `AXM_DEVTOOLS_FORCED_COLORS_STATE`, `channel: "alpha"`)** — audits inverted spotlight surfaces, custom switches, and active/selected toggle peers under `@media (forced-colors: active)` (records `CheckStatus: "skipped"` when `forced-colors: active` is not emulated).
 6. **Sticky viewport (`sticky-viewport`, `AXM_DEVTOOLS_STICKY_VIEWPORT`, `channel: "alpha"`)** — flags document-level sticky/fixed top headers consuming too much viewport height or exceeding `html scroll-padding-top` on scrollable documents.
 7. **Path-independence latch & `ResizeObserver` loop detection (`layout-latch`, `resize-observer-loop`)** — sweeps viewport width away and back to verify mode-independent convergence.
-8. **Unified Interaction audit (`interaction`)** — runs `@design-axioms/interaction`'s visible-only target, scroll-reachability (`scrollable-region-focusable`), and accessibility auditor alongside layout checks.
+8. **Unified Interaction audit & Layer 1b behavioral probes (`interaction`, `interaction-probes`)** — runs `@design-axioms/interaction`'s visible-only static rules alongside optional Layer 1b behavioral probes (real `Tab` scroll-reachability, `Escape` / CloseRequest overlay dismissal, explore-without-commit, focus return, and `state-survives-resize`). `auditPage()` defaults `probe: false` (non-mutating on caller-owned pages, recording `CheckStatus: "skipped"` for `interaction-probes`); `auditUrl()` and `axm-devtools audit <url>` default `probe: true` (opt out via `--no-probe`), running scroll-reachability and newly-visible responsive overlay triggers per viewport and `state-survives-resize` once per sweep.
 
 ## Nightly experimental checks (`@design-axioms/devtools@nightly`)
 
@@ -23,7 +23,7 @@ Feature flags in [`packages/devtools/features.json`](./packages/devtools/feature
 
 ```bash
 axm-devtools audit http://localhost:5173
-axm-devtools audit http://localhost:5173 --json
+axm-devtools audit http://localhost:5173 --no-probe --json
 axm-devtools audit http://localhost:5173 --experimental # nightly builds
 ```
 

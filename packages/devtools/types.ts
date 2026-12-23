@@ -9,6 +9,8 @@
  * serialization or Playwright structured-clone transport.
  */
 
+import type { ObservedRuntimeEvidence } from "@design-axioms/interaction/auditor";
+
 export type Severity = "error" | "warning" | "info";
 
 export type Confidence = "confirmed" | "observed" | "heuristic";
@@ -23,7 +25,8 @@ export type StableCheckId =
   | "sticky-viewport"
   | "layout-latch"
   | "resize-observer-loop"
-  | "interaction";
+  | "interaction"
+  | "interaction-probes";
 
 /** Open string union for nightly experimental check IDs without leaking nightly-only names into stable `.d.ts`. */
 export type ExperimentalCheckId = string & {};
@@ -93,6 +96,12 @@ export interface EngineAuditOptions {
    * double-injecting a second browser bundle.
    */
   readonly interaction?: boolean;
+  /**
+   * Optional Layer 1b behavioral evidence collected externally (e.g. via
+   * `collectProbes()` in `@design-axioms/interaction`) and merged into the
+   * strictly read-only `auditSnapshot(doc.body, interactionObserved)` pass.
+   */
+  readonly interactionObserved?: ObservedRuntimeEvidence;
   /**
    * Opt-in activation for nightly experimental checks.
    * - `false` / omitted (default): run only stable checks.

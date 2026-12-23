@@ -13,9 +13,11 @@
  *   5. Nightly experimental checks (physically absent from `stable` builds;
  *      compiled in only on `nightly` and activated explicitly via `options.experimental`)
  */
+import * as interactionAuditor from "@design-axioms/interaction/auditor";
 import {
   auditSnapshot,
   type AuditSnapshotResult,
+  type ObservedRuntimeEvidence,
 } from "@design-axioms/interaction/auditor";
 import {
   attachElementRef,
@@ -632,18 +634,24 @@ export function mapInteractionSnapshot(
   return findings;
 }
 
+export { interactionAuditor };
+
 /**
- * Check 4: Static `@design-axioms/interaction` audit pass inside the live document.
+ * Check 4: Static (and optionally Layer 1b probed) `@design-axioms/interaction`
+ * audit pass inside the live document.
  *
  * Maps per-element `AuditFinding[]` 1:1 into `DevtoolsFinding` with exact
  * selectors and non-enumerable `element` refs so `<axm-devtools>` highlights
  * the exact offending control without double-injecting a second bundle.
  */
-export function checkInteraction(doc: Document = document): {
+export function checkInteraction(
+  doc: Document = document,
+  observed?: ObservedRuntimeEvidence,
+): {
   findings: DevtoolsFinding[];
 } {
   if (!doc.body) return { findings: [] };
-  const snapshot = auditSnapshot(doc.body) as AuditSnapshotResult & {
+  const snapshot = auditSnapshot(doc.body, observed) as AuditSnapshotResult & {
     readonly findings?: readonly RawInteractionFinding[];
   };
   return { findings: mapInteractionSnapshot(snapshot, doc.body) };
@@ -720,7 +728,7 @@ export function runEngineAudit(
 
   if (options.interaction !== false) {
     try {
-      const interaction = checkInteraction(doc);
+      const interaction = checkInteraction(doc, options.interactionObserved);
       findings.push(...interaction.findings);
       checkStatuses.push({ check: "interaction", status: "complete" });
     } catch (err) {

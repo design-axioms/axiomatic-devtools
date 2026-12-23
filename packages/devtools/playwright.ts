@@ -14,6 +14,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import type { CDPSession, Page } from "@playwright/test";
+import {
+  collectProbes,
+  type CollectProbesOptions,
+  type CollectProbesResult,
+  type ObservedRuntimeEvidence,
+} from "@design-axioms/interaction";
 import type {
   CheckStatus,
   DevtoolsFinding,
@@ -52,9 +58,37 @@ export const DEFAULT_VIEWPORTS: readonly ViewportSpec[] = [
 export type NavigationWaitUntil =
   "load" | "domcontentloaded" | "networkidle" | "commit";
 
+export interface InteractionProbeOptions {
+  /** Run viewport resize survival probe (`state-survives-resize`). */
+  readonly resize?: boolean;
+  /** Run overlay open -> explore-without-commit -> Escape CloseRequest -> focus return probe. */
+  readonly overlay?: boolean;
+  /** Run real `Tab` scroll-reachability probe on overflowing scroll regions. */
+  readonly scroll?: boolean;
+  /** Also click safe non-navigation toggle buttons to check for label-swapping invokes (default: `false`). */
+  readonly probeClicks?: boolean;
+  /** Narrow viewport width used for `state-survives-resize` probing (default: `360`). */
+  readonly narrowWidth?: number;
+  /** Overlay trigger keys already probed in an earlier viewport of a multi-viewport sweep. */
+  readonly seenOverlayTriggers?: readonly string[] | ReadonlySet<string>;
+}
+
 export interface PageAuditOptions extends EngineAuditOptions {
   /** Include `@design-axioms/interaction` static in-page audit pass (default: true). */
   readonly interaction?: boolean;
+  /**
+   * Run Layer 1b behavioral interaction probes (`collectProbes` from
+   * `@design-axioms/interaction`: resize survival, overlay dismissal/focus
+   * return, real `Tab` scroll-reachability).
+   * - `auditPage()` defaults to `false` (strictly non-mutating on caller pages).
+   * - `auditUrl()` and `axm-devtools audit <url>` default to `true` (running
+   *   scroll-reachability + newly-visible overlay triggers per viewport, and
+   *   `state-survives-resize` once per sweep).
+   * Pass an `InteractionProbeOptions` object for fine-grained control.
+   */
+  readonly probe?: boolean | InteractionProbeOptions;
+  /** Also click safe non-navigation toggle buttons when `probe` is enabled (default: `false`). */
+  readonly probeClicks?: boolean;
   /** Run path-independence latch check by sweeping wide -> narrow -> target (default: false on single page, true in multi-viewport). */
   readonly checkLatch?: boolean;
   /** Font scale multiplier applied to `html` (default: 1). */
@@ -78,6 +112,7 @@ export interface PageAuditReport {
   readonly viewport: ViewportSpec;
   readonly engine: EngineAuditResult;
   readonly interactionFindingCount: number;
+  readonly interactionProbes?: CollectProbesResult;
   readonly resizeObserverLoops: readonly string[];
   readonly findings: readonly DevtoolsFinding[];
   readonly checkStatuses: readonly CheckStatus[];
@@ -90,7 +125,9 @@ declare global {
         doc?: Document,
         options?: EngineAuditOptions,
       ): EngineAuditResult;
+      interactionAuditor?: unknown;
     };
+    __axmLoadedAuditor?: unknown;
   }
 }
 
@@ -120,6 +157,17 @@ async function ensureEngineInjected(page: Page): Promise<void> {
       `(() => { ${engineBundleSource()}; globalThis.__axmDevtools = __axmDevtools; })()`,
     );
   }
+}
+
+async function exposeBundledInteractionAuditor(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    if (
+      !window.__axmLoadedAuditor &&
+      window.__axmDevtools?.interactionAuditor
+    ) {
+      window.__axmLoadedAuditor = window.__axmDevtools.interactionAuditor;
+    }
+  });
 }
 
 function layoutSignature(groups: readonly LayoutGroupSnapshot[]): string {
@@ -300,10 +348,54 @@ export async function auditPage(
     await waitForLayoutSettled(page, viewport.width);
 
     await ensureEngineInjected(page);
+
+    const probeEnabled =
+      options.interaction !== false &&
+      Boolean(options.probe || options.probeClicks);
+    let interactionProbes: CollectProbesResult | undefined;
+    let interactionObserved: ObservedRuntimeEvidence | undefined =
+      options.interactionObserved;
+
+    if (probeEnabled) {
+      // Reuse the interaction auditor already bundled in `engine.iife.js` so
+      // `collectProbes()` never injects a second `auditor.iife.js` bundle.
+      await exposeBundledInteractionAuditor(page);
+      const probeCfg: InteractionProbeOptions =
+        typeof options.probe === "object" && options.probe !== null
+          ? options.probe
+          : {};
+      const collectOpts: CollectProbesOptions = {
+        root: "body",
+        ...(probeCfg.resize !== undefined ? { resize: probeCfg.resize } : {}),
+        ...(probeCfg.overlay !== undefined
+          ? { overlay: probeCfg.overlay }
+          : {}),
+        ...(probeCfg.scroll !== undefined ? { scroll: probeCfg.scroll } : {}),
+        probeClicks: probeCfg.probeClicks ?? options.probeClicks ?? false,
+        ...(probeCfg.narrowWidth !== undefined
+          ? { narrowWidth: probeCfg.narrowWidth }
+          : {}),
+        ...(probeCfg.seenOverlayTriggers !== undefined
+          ? { seenOverlayTriggers: probeCfg.seenOverlayTriggers }
+          : {}),
+      };
+      interactionProbes = await collectProbes(page, collectOpts);
+      // Restore target viewport + coarse metrics if resize probing ran
+      if (interactionProbes.resizeChecked) {
+        await applyViewport(viewport.width, viewport.height);
+        await waitForLayoutSettled(page, viewport.width);
+      }
+      interactionObserved = {
+        ...(interactionObserved ?? {}),
+        ...interactionProbes.observed,
+      };
+    }
+
     const engineOpts: EngineAuditOptions = {
       ...(options.interaction !== undefined
         ? { interaction: options.interaction }
         : {}),
+      ...(interactionObserved !== undefined ? { interactionObserved } : {}),
       ...(options.experimental !== undefined
         ? { experimental: options.experimental }
         : {}),
@@ -315,6 +407,32 @@ export async function auditPage(
 
     const findings: DevtoolsFinding[] = [...engine.findings];
     const checkStatuses: CheckStatus[] = [...engine.checkStatuses];
+
+    if (options.interaction === false) {
+      checkStatuses.push({
+        check: "interaction-probes",
+        status: "skipped",
+        reason: "Interaction audit disabled (`interaction: false`).",
+      });
+    } else if (interactionProbes) {
+      const ranResize = interactionProbes.resizeChecked;
+      const ranOverlay = interactionProbes.overlayProbed;
+      const ranScroll = interactionProbes.scrollRegionsProbed > 0;
+      checkStatuses.push({
+        check: "interaction-probes",
+        status: "complete",
+        ...(ranResize || ranOverlay || ranScroll
+          ? {}
+          : { reason: interactionProbes.overlayNote }),
+      });
+    } else {
+      checkStatuses.push({
+        check: "interaction-probes",
+        status: "skipped",
+        reason:
+          "Layer 1b behavioral probes disabled (pass `probe: true` or use `auditUrl()` to run Tab/Escape/resize probes).",
+      });
+    }
 
     // Check 4: Path-independence latch detection (widen -> return to target and compare decisions)
     if (options.checkLatch && engine.layoutGroups.length > 0) {
@@ -382,6 +500,7 @@ export async function auditPage(
       viewport,
       engine,
       interactionFindingCount,
+      ...(interactionProbes ? { interactionProbes } : {}),
       resizeObserverLoops: loops,
       findings,
       checkStatuses,
@@ -426,13 +545,50 @@ export async function auditUrl(
   } = options;
   await page.goto(url, { waitUntil, timeout: navigationTimeoutMs });
   const reports: PageAuditReport[] = [];
+  const defaultProbeEnabled =
+    pageOpts.interaction !== false &&
+    (pageOpts.probe === undefined ? true : Boolean(pageOpts.probe));
+  const baseProbeCfg: InteractionProbeOptions =
+    typeof pageOpts.probe === "object" && pageOpts.probe !== null
+      ? pageOpts.probe
+      : {};
+  const seenOverlayTriggers = new Set<string>(
+    baseProbeCfg.seenOverlayTriggers ?? [],
+  );
+  let resizeProbed = false;
+
   for (const vp of viewports) {
-    reports.push(
-      await auditPage(page, vp, {
-        ...pageOpts,
-        checkLatch: pageOpts.checkLatch ?? vp.fontScale === 1,
-      }),
-    );
+    let vpProbe: boolean | InteractionProbeOptions = false;
+    if (defaultProbeEnabled) {
+      const shouldResize =
+        baseProbeCfg.resize !== undefined
+          ? baseProbeCfg.resize && !resizeProbed
+          : !resizeProbed && (vp.fontScale ?? 1) === 1;
+      const shouldProbeClicks =
+        (baseProbeCfg.probeClicks ?? pageOpts.probeClicks ?? false) &&
+        !resizeProbed;
+      vpProbe = {
+        ...baseProbeCfg,
+        resize: shouldResize,
+        overlay: baseProbeCfg.overlay ?? true,
+        scroll: baseProbeCfg.scroll ?? true,
+        probeClicks: shouldProbeClicks,
+        seenOverlayTriggers,
+      };
+    }
+
+    const report = await auditPage(page, vp, {
+      ...pageOpts,
+      probe: vpProbe,
+      checkLatch: pageOpts.checkLatch ?? (vp.fontScale ?? 1) === 1,
+    });
+    if (report.interactionProbes?.resizeChecked) {
+      resizeProbed = true;
+    }
+    if (report.interactionProbes?.overlayTriggerKey) {
+      seenOverlayTriggers.add(report.interactionProbes.overlayTriggerKey);
+    }
+    reports.push(report);
   }
 
   // Compare 100% vs 200% body font-size delta if both are present

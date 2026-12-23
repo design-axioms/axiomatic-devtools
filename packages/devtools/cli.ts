@@ -9,7 +9,7 @@ function printHelp(): void {
   console.log(`axm-devtools — Cross-pillar audit CLI for Axiomatic
 
 Usage:
-  axm-devtools audit <url> [--json] [--no-interaction] [--no-latch] [--forced-colors] [--wait-until=load|domcontentloaded|networkidle|commit] [--experimental[=a,b]]
+  axm-devtools audit <url> [--json] [--no-interaction] [--no-probe] [--probe-clicks] [--no-latch] [--forced-colors] [--wait-until=load|domcontentloaded|networkidle|commit] [--experimental[=a,b]]
 
 Checks (stable):
   1. Document + container-level horizontal overflow attribution
@@ -17,11 +17,13 @@ Checks (stable):
   3. Spacing Algebra gap provenance (inner > outer) + live Layout telemetry
   4. Sibling Switcher coherence (divergent row vs column peer arrangements)
   5. Path-independence latch & ResizeObserver loop detection
-  6. Unified @design-axioms/interaction visible-only audit pass
+  6. Unified @design-axioms/interaction static + Layer 1b behavioral probes (Tab/Escape/resize)
 
 Options:
   --json                       Emit full JSON report (including checkStatuses)
   --no-interaction             Skip @design-axioms/interaction pass
+  --no-probe                   Skip Layer 1b behavioral probes (Tab, Escape, resize)
+  --probe-clicks               Also click safe toggle buttons for label-swap detection
   --no-latch                   Skip width-sweep path-independence latch check
   --forced-colors              Emulate @media (forced-colors: active) during the audit
   --wait-until=<event>         Navigation readiness: load (default), domcontentloaded, networkidle, commit
@@ -82,6 +84,8 @@ async function main(): Promise<void> {
   const url = args[1];
   const asJson = args.includes("--json");
   const interaction = !args.includes("--no-interaction");
+  const probe = !args.includes("--no-probe");
+  const probeClicks = args.includes("--probe-clicks");
   const checkLatch = !args.includes("--no-latch");
   const forcedColors = args.includes("--forced-colors");
   const experimental = parseExperimentalFlag(args);
@@ -93,6 +97,8 @@ async function main(): Promise<void> {
     const page = await ctx.newPage();
     const result = await auditUrl(page, url, DEFAULT_VIEWPORTS, {
       interaction,
+      probe,
+      ...(probeClicks ? { probeClicks: true } : {}),
       checkLatch,
       ...(forcedColors ? { forcedColors: true } : {}),
       ...(experimental !== undefined ? { experimental } : {}),
