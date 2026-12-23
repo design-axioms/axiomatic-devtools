@@ -6,6 +6,7 @@ export {
   checkLayoutAndGaps,
   checkOverflow,
   checkSiblingCoherence,
+  checkStickyViewport,
   checkZoomReadiness,
   describeElement,
   isElementVisible,
@@ -27,5 +28,8 @@ export {
   type SiblingCoherenceEvidence,
   type SiblingCoherenceFinding,
   type StableCheckId,
+  type StickyViewportEvidence,
+  type StickyViewportFinding,
+  type StickyViewportOptions,
   type ZoomReadinessReport,
 } from "./engine.ts";

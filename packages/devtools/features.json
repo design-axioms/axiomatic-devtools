@@ -4,15 +4,12 @@
   "package": "@design-axioms/devtools",
   "features": {
     "AXM_DEVTOOLS_STICKY_VIEWPORT": {
-      "channel": "nightly",
+      "channel": "alpha",
       "title": "Sticky header viewport-share & scroll-padding audit",
       "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/21",
-      "activation": "explicit",
-      "entries": {
-        "js": "./experimental/sticky-viewport"
-      },
+      "activation": "default",
       "docs": "experiments/sticky-viewport",
-      "introduced": "0.1.0-nightly"
+      "introduced": "0.1.0-alpha.10"
     },
     "AXM_DEVTOOLS_SIBLING_COHERENCE": {
       "channel": "alpha",

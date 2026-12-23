@@ -20,6 +20,7 @@ export type StableCheckId =
   | "gap-inversion"
   | "sibling-coherence"
   | "forced-colors-state"
+  | "sticky-viewport"
   | "layout-latch"
   | "resize-observer-loop"
   | "interaction";
