@@ -415,13 +415,19 @@ describe("@design-axioms/devtools v0 engine", () => {
         "44x44px coarse-expanded buttons should pass interaction target checks",
       );
 
-      // Coarse pointer emulation must be cleanly restored after auditPage returns.
+      // Coarse pointer emulation must be cleanly restored after auditPage returns,
+      // while preserving the requested viewport dimensions for subsequent assertions.
       assert.equal(
         await page.evaluate(
           () => window.matchMedia("(pointer: coarse)").matches,
         ),
         false,
         "expected pointer regime to return to fine after auditPage finishes",
+      );
+      assert.equal(
+        await page.evaluate(() => window.innerWidth),
+        390,
+        "expected auditPage to preserve the requested 390px viewport width after clearing coarse CDP metrics",
       );
     } finally {
       await browser.close();
