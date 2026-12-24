@@ -1,5 +1,16 @@
 # Changelog
 
+## Release (2026-12-24)
+
+* @design-axioms/devtools 0.1.0-alpha.12 (patch)
+
+#### :bug: Bug Fix
+* `@design-axioms/devtools`
+  * [#34](https://github.com/design-axioms/axiomatic-devtools/pull/34) Preserve audited viewport size after clearing coarse-pointer CDP override ([@wycats](https://github.com/wycats))
+
+#### Committers: 1
+- Yehuda Katz ([@wycats](https://github.com/wycats))
+
 ## Release (2026-12-23)
 
 * @design-axioms/devtools 0.1.0-alpha.11 (minor)

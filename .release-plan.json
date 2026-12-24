@@ -1,14 +1,14 @@
 {
   "solution": {
     "@design-axioms/devtools": {
-      "impact": "minor",
-      "oldVersion": "0.1.0-alpha.10",
-      "newVersion": "0.1.0-alpha.11",
+      "impact": "patch",
+      "oldVersion": "0.1.0-alpha.11",
+      "newVersion": "0.1.0-alpha.12",
       "tagName": "alpha",
       "constraints": [
         {
-          "impact": "minor",
-          "reason": "Appears in changelog section :rocket: Enhancement"
+          "impact": "patch",
+          "reason": "Appears in changelog section :bug: Bug Fix"
         }
       ],
       "pkgJSONPath": "./packages/devtools/package.json"
@@ -17,5 +17,5 @@
       "oldVersion": "0.1.0-alpha.7"
     }
   },
-  "description": "## Release (2026-12-23)\n\n* @design-axioms/devtools 0.1.0-alpha.11 (minor)\n\n#### :rocket: Enhancement\n* `@design-axioms/devtools`\n  * [#32](https://github.com/design-axioms/axiomatic-devtools/pull/32) Wire Layer 1b behavioral interaction probes into Playwright runner and CLI ([@wycats](https://github.com/wycats))\n\n#### Committers: 1\n- Yehuda Katz ([@wycats](https://github.com/wycats))\n"
+  "description": "## Release (2026-12-24)\n\n* @design-axioms/devtools 0.1.0-alpha.12 (patch)\n\n#### :bug: Bug Fix\n* `@design-axioms/devtools`\n  * [#34](https://github.com/design-axioms/axiomatic-devtools/pull/34) Preserve audited viewport size after clearing coarse-pointer CDP override ([@wycats](https://github.com/wycats))\n\n#### Committers: 1\n- Yehuda Katz ([@wycats](https://github.com/wycats))\n"
 }
