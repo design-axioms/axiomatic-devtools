@@ -536,6 +536,22 @@ export async function auditPage(
         // Ignore cleanup errors if the page or context already closed.
       }
       await coarseCdp.detach().catch(() => {});
+      // `clearDeviceMetricsOverride` resets Chromium's viewport back to
+      // Playwright's pre-coarse size, and `page.setViewportSize` short-circuits
+      // when its cached size already equals `viewport`. Nudge width by 1px and
+      // restore so Chromium commits the audited viewport dimensions.
+      try {
+        await page.setViewportSize({
+          width: viewport.width + 1,
+          height: viewport.height,
+        });
+        await page.setViewportSize({
+          width: viewport.width,
+          height: viewport.height,
+        });
+      } catch {
+        // Ignore cleanup errors if the page or context already closed.
+      }
     }
     page.off("pageerror", onError);
   }
