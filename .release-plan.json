@@ -2,9 +2,9 @@
   "solution": {
     "@design-axioms/devtools": {
       "impact": "minor",
-      "oldVersion": "0.1.0-alpha.12",
-      "newVersion": "0.1.0-alpha.13",
-      "tagName": "alpha",
+      "oldVersion": "0.1.0-alpha.13",
+      "newVersion": "0.1.0-beta.0",
+      "tagName": "beta",
       "constraints": [
         {
           "impact": "minor",
@@ -14,8 +14,18 @@
       "pkgJSONPath": "./packages/devtools/package.json"
     },
     "@design-axioms/features": {
-      "oldVersion": "0.1.0-alpha.7"
+      "impact": "minor",
+      "oldVersion": "0.1.0-alpha.7",
+      "newVersion": "0.1.0-beta.0",
+      "tagName": "beta",
+      "constraints": [
+        {
+          "impact": "minor",
+          "reason": "Appears in changelog section :rocket: Enhancement"
+        }
+      ],
+      "pkgJSONPath": "./packages/features/package.json"
     }
   },
-  "description": "## Release (2026-12-25)\n\n* @design-axioms/devtools 0.1.0-alpha.13 (minor)\n\n#### :rocket: Enhancement\n* `@design-axioms/devtools`\n  * [#40](https://github.com/design-axioms/axiomatic-devtools/pull/40) feat(devtools): graduate color-contrast and optical-grouping to alpha ([@wycats](https://github.com/wycats))\n  * [#39](https://github.com/design-axioms/axiomatic-devtools/pull/39) feat(devtools): structural remediation and color escape-hatch diagnosis ([@wycats](https://github.com/wycats))\n  * [#37](https://github.com/design-axioms/axiomatic-devtools/pull/37) Add nightly AXM_DEVTOOLS_COLOR_CONTRAST APCA audit and colorScheme emulation ([@wycats](https://github.com/wycats))\n\n#### Committers: 1\n- Yehuda Katz ([@wycats](https://github.com/wycats))\n"
+  "description": "## Release (2026-12-25)\n\n* @design-axioms/devtools 0.1.0-beta.0 (minor)\n* @design-axioms/features 0.1.0-beta.0 (minor)\n\n#### :rocket: Enhancement\n* `@design-axioms/devtools`, `@design-axioms/features`\n  * [#41](https://github.com/design-axioms/axiomatic-devtools/pull/41) chore: promote checks to beta, bump interaction@0.1.0-beta.0, and switch to beta channel ([@wycats](https://github.com/wycats))\n\n#### Committers: 1\n- Yehuda Katz ([@wycats](https://github.com/wycats))\n"
 }
