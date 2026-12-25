@@ -131,7 +131,42 @@ function createColorParser(doc: Document): ((raw: string) => Rgba) | null {
   };
 }
 
+const TEXT_INPUT_TYPES = new Set([
+  "",
+  "text",
+  "search",
+  "email",
+  "url",
+  "tel",
+  "number",
+  "date",
+  "time",
+  "datetime-local",
+  "month",
+  "week",
+  "button",
+  "submit",
+  "reset",
+]);
+
 function directVisibleText(el: Element): string {
+  const tag = el.tagName.toLowerCase();
+  if (tag === "input") {
+    const input = el as HTMLInputElement;
+    const type = (input.getAttribute("type") ?? "text").toLowerCase();
+    if (!TEXT_INPUT_TYPES.has(type)) return "";
+    return (input.value ?? "").replace(/\s+/g, " ").trim();
+  }
+  if (tag === "textarea") {
+    return ((el as HTMLTextAreaElement).value ?? "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+  if (tag === "select") {
+    const select = el as HTMLSelectElement;
+    const opt = select.selectedOptions?.[0];
+    return (opt?.textContent ?? "").replace(/\s+/g, " ").trim();
+  }
   let out = "";
   for (const node of Array.from(el.childNodes)) {
     if (node.nodeType === 3 && node.textContent) {
@@ -287,8 +322,8 @@ export function checkColorContrast(
   const fallbackCanvas = resolveDefaultCanvas(doc);
   const findings: ColorContrastFinding[] = [];
   const codeBlockSeen = new Map<
-    string,
-    { finding: ColorContrastFinding; count: number }
+    Element,
+    Map<string, { finding: ColorContrastFinding; count: number }>
   >();
   const maxFindings = options.maxFindings ?? 100;
 
@@ -337,10 +372,10 @@ export function checkColorContrast(
     const bgStr = formatRgb(paint.bg);
     const selector = describeElement(el);
 
-    // Deduplicate identical syntax-token findings inside the same <pre> block.
+    // Deduplicate identical syntax-token findings scoped to each individual <pre> element.
+    const tokenKey = `${selector}|${fgStr}|${bgStr}`;
     if (preEl) {
-      const codeKey = `${describeElement(preEl)}|${selector}|${fgStr}|${bgStr}`;
-      const existing = codeBlockSeen.get(codeKey);
+      const existing = codeBlockSeen.get(preEl)?.get(tokenKey);
       if (existing) {
         existing.count++;
         if (existing.finding.evidence) {
@@ -386,8 +421,12 @@ export function checkColorContrast(
     );
 
     if (preEl) {
-      const codeKey = `${describeElement(preEl)}|${selector}|${fgStr}|${bgStr}`;
-      codeBlockSeen.set(codeKey, { finding, count: 1 });
+      let blockMap = codeBlockSeen.get(preEl);
+      if (!blockMap) {
+        blockMap = new Map();
+        codeBlockSeen.set(preEl, blockMap);
+      }
+      blockMap.set(tokenKey, { finding, count: 1 });
     }
     findings.push(finding);
   }

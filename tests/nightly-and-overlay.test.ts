@@ -4,7 +4,7 @@ import { chromium, type Page } from "@playwright/test";
 import { buildSync } from "esbuild";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { auditPage } from "../packages/devtools/playwright.ts";
+import { auditPage, auditUrl } from "../packages/devtools/playwright.ts";
 
 async function mountOverlay(page: Page) {
   const bundle = buildSync({
@@ -830,7 +830,9 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
             <span id="dot-sep" class="sep">·</span>
             <span id="aria-hid" class="muted-dark-bug" aria-hidden="true">Hidden</span>
             <p id="grad" class="bg-img">Over gradient</p>
+            <input id="low-input" type="text" value="Low contrast input" style="background:#f7f7f7;color:#d0d0d0;border:1px solid #999" />
             <pre><code><span class="tok">class</span> <span class="tok">export</span></code></pre>
+            <pre><code><span class="tok">const</span></code></pre>
           </body>
         </html>`);
 
@@ -904,7 +906,8 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         "decorative punctuation, aria-hidden, and background-image elements must be skipped",
       );
 
-      // In dark mode, p#dark-fail drops below APCA error floor and pre .tok deduplicates into 1 finding with occurrences=2.
+      // In dark mode, p#dark-fail and input#low-input drop below APCA error floor,
+      // and each separate <pre> deduplicates its own .tok spans independently.
       assert.ok(
         darkRep.findings.some(
           (f) =>
@@ -914,20 +917,63 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         ),
         "dark-mode polarity collapse on p#dark-fail must trigger color-contrast.apca-text error",
       );
+      assert.ok(
+        lightRep.findings.some(
+          (f) =>
+            f.rule === "color-contrast.apca-text" &&
+            f.selector === "input#low-input" &&
+            f.severity === "error",
+        ),
+        "rendered <input value> text must be checked for APCA contrast",
+      );
       const tokFindings = darkRep.findings.filter(
         (f) => f.selector === "span.tok",
       );
       assert.equal(
         tokFindings.length,
-        1,
-        "identical syntax tokens in one <pre> should deduplicate to a single finding",
+        2,
+        "identical syntax tokens should deduplicate within each <pre> without colliding across separate <pre> blocks",
       );
       assert.equal(
         (tokFindings[0]!.evidence as { occurrences?: number }).occurrences,
         2,
       );
 
-      // 3. Under forced-colors: active, color-contrast records CheckStatus "skipped".
+      // 3. auditUrl applies colorScheme BEFORE navigation so boot-time matchMedia scripts observe it.
+      await page.route("http://boot-scheme.local/", (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "text/html",
+          body: `<!doctype html><html><head><style>
+            body { margin: 0; font-size: 16px; background: #fff; color: #111; }
+            html[data-boot-dark="true"] body { background: #161513; color: #6c665d; }
+          </style><script>
+            if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
+              document.documentElement.setAttribute("data-boot-dark", "true");
+            }
+          </script></head><body><p id="boot-text">Boot dark test</p></body></html>`,
+        }),
+      );
+      const urlDark = await auditUrl(
+        page,
+        "http://boot-scheme.local/",
+        [{ name: "desktop-800", width: 800, height: 600, fontScale: 1 }],
+        {
+          interaction: false,
+          probe: false,
+          checkLatch: false,
+          colorScheme: "dark",
+          experimental: ["color-contrast"],
+        },
+      );
+      assert.ok(
+        urlDark.reports[0]!.findings.some(
+          (f) => f.check === "color-contrast" && f.selector === "p#boot-text",
+        ),
+        "auditUrl must emulate colorScheme before page.goto so boot-time matchMedia scripts observe dark mode",
+      );
+
+      // 4. Under forced-colors: active, color-contrast records CheckStatus "skipped".
       const fcRep = await auditPage(
         page,
         { name: "desktop-800", width: 800, height: 600, fontScale: 1 },
