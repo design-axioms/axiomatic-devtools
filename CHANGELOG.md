@@ -2,6 +2,18 @@
 
 ## Release (2026-12-25)
 
+* @design-axioms/devtools 0.1.0-beta.0 (minor)
+* @design-axioms/features 0.1.0-beta.0 (minor)
+
+#### :rocket: Enhancement
+* `@design-axioms/devtools`, `@design-axioms/features`
+  * [#41](https://github.com/design-axioms/axiomatic-devtools/pull/41) chore: promote checks to beta, bump interaction@0.1.0-beta.0, and switch to beta channel ([@wycats](https://github.com/wycats))
+
+#### Committers: 1
+- Yehuda Katz ([@wycats](https://github.com/wycats))
+
+## Release (2026-12-25)
+
 * @design-axioms/devtools 0.1.0-alpha.13 (minor)
 
 #### :rocket: Enhancement
