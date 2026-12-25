@@ -996,6 +996,7 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         <input id="bad-ph" type="text" placeholder="Email" style="font-size:24px;background:#fff;color:#111;border:1px solid #999" />
         <div id="contents-text" style="display:contents;color:#fff">Unreadable contents text</div>
         <button id="plus-btn" type="button" style="color:#fff;background:#fff;border:1px solid #999">+</button>
+        <div style="visibility:hidden"><span id="vis-override" style="visibility:visible;color:#fff;background:#fff">Visible inside hidden</span></div>
       </body></html>`);
       const bodyTextRep = await auditPage(
         page,
@@ -1046,6 +1047,38 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
             f.severity === "error",
         ),
         "symbol-only interactive button labels like '+' must not be skipped as decorative punctuation",
+      );
+      assert.ok(
+        bodyTextRep.findings.some(
+          (f) =>
+            f.check === "color-contrast" &&
+            f.selector === "span#vis-override" &&
+            f.severity === "error",
+        ),
+        "visibility: visible child inside visibility: hidden ancestor must still be audited",
+      );
+
+      // Propagated body background stays undimmed on canvas while body opacity dims child text.
+      await page.setContent(
+        `<!doctype html><html><body style="background:#000;color:#fff;opacity:0.5"><p id="body-op">Dimmed on black canvas</p></body></html>`,
+      );
+      const bodyOpRep = await auditPage(
+        page,
+        { name: "desktop-800", width: 800, height: 600, fontScale: 1 },
+        {
+          interaction: false,
+          checkLatch: false,
+          experimental: ["color-contrast"],
+        },
+      );
+      assert.ok(
+        bodyOpRep.findings.some(
+          (f) =>
+            f.rule === "color-contrast.opacity-dimmed" &&
+            f.selector === "p#body-op" &&
+            f.severity === "error",
+        ),
+        "propagated body background must not be dimmed by body opacity",
       );
 
       // 5. Under forced-colors: active, color-contrast records CheckStatus "skipped".

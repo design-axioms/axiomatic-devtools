@@ -258,7 +258,7 @@ function isVisuallyHidden(
   let cur = el.parentElement;
   while (cur && cur.tagName !== "BODY" && cur.tagName !== "HTML") {
     const st = view.getComputedStyle(cur);
-    if (st.display === "none" || st.visibility === "hidden") return true;
+    if (st.display === "none") return true;
     if (
       st.clip === "rect(0px, 0px, 0px, 0px)" ||
       st.clipPath === "inset(50%)"
@@ -381,12 +381,47 @@ function resolvePaint(
       fontWeight = phFontWeight;
     }
   }
+  const htmlEl = el.ownerDocument.documentElement;
+  const bodyEl = el.ownerDocument.body;
+  const htmlStyle = htmlEl ? view.getComputedStyle(htmlEl) : null;
+  const bodyStyle = bodyEl ? view.getComputedStyle(bodyEl) : null;
+  const htmlBg = htmlStyle
+    ? parseColor(htmlStyle.backgroundColor)
+    : ([0, 0, 0, 0] as Rgba);
+  const htmlHasBgImg = Boolean(
+    htmlStyle &&
+    htmlStyle.backgroundImage &&
+    htmlStyle.backgroundImage !== "none",
+  );
+  // Per CSS Backgrounds & Borders §2.11.2, when <html> paints no background,
+  // <body>'s background propagates to the canvas (outside <body>'s opacity group).
+  const bodyPropagatedToCanvas =
+    Boolean(bodyEl) && htmlBg[3] <= 0.001 && !htmlHasBgImg;
+  const propagatedBodyBg =
+    bodyPropagatedToCanvas && bodyStyle
+      ? parseColor(bodyStyle.backgroundColor)
+      : ([0, 0, 0, 0] as Rgba);
+  const canvasBg = bodyPropagatedToCanvas
+    ? compositeOver(propagatedBodyBg, fallbackCanvas)
+    : compositeOver(htmlBg, fallbackCanvas);
+  const canvasHasBgImg =
+    htmlHasBgImg ||
+    Boolean(
+      bodyPropagatedToCanvas &&
+      bodyStyle &&
+      bodyStyle.backgroundImage &&
+      bodyStyle.backgroundImage !== "none",
+    );
+
+  const elIsCanvasSource =
+    el === htmlEl || (el === bodyEl && bodyPropagatedToCanvas);
   const elLocalBg: Rgba =
-    elStyle.display === "contents"
+    elStyle.display === "contents" || elIsCanvasSource
       ? [0, 0, 0, 0]
       : parseColor(elStyle.backgroundColor);
   if (
     elStyle.display !== "contents" &&
+    !elIsCanvasSource &&
     elStyle.backgroundImage &&
     elStyle.backgroundImage !== "none"
   ) {
@@ -413,10 +448,12 @@ function resolvePaint(
       : 1;
     effectiveOpacity *= nodeOpacity;
 
-    const isCanvasElement = cur.tagName === "BODY" || cur.tagName === "HTML";
+    const isCanvasSource =
+      cur === htmlEl || (cur === bodyEl && bodyPropagatedToCanvas);
     const coversText =
-      isCanvasElement ||
-      rectCoversPoint(cur.getBoundingClientRect(), sampleX, sampleY);
+      !isCanvasSource &&
+      (cur === bodyEl ||
+        rectCoversPoint(cur.getBoundingClientRect(), sampleX, sampleY));
 
     if (
       coversText &&
@@ -435,9 +472,13 @@ function resolvePaint(
     cur = cur.parentElement;
   }
 
+  if (bgBuf[3] < 0.999 && canvasHasBgImg) {
+    hasBgImage = true;
+  }
+
   return {
-    fg: compositeOver(fgBuf, fallbackCanvas),
-    bg: compositeOver(bgBuf, fallbackCanvas),
+    fg: compositeOver(fgBuf, canvasBg),
+    bg: compositeOver(bgBuf, canvasBg),
     hasBgImage,
     effectiveOpacity,
     fontSizePx,
@@ -484,7 +525,6 @@ export function checkColorContrast(
   const maxFindings = options.maxFindings ?? 100;
 
   for (const el of [doc.body, ...Array.from(doc.body.querySelectorAll("*"))]) {
-    if (findings.length >= maxFindings) break;
     // Skip SVG subtrees where `fill` rather than `color` governs text paint.
     if (el.namespaceURI === "http://www.w3.org/2000/svg") continue;
     const tag = el.tagName.toLowerCase();
@@ -606,6 +646,18 @@ export function checkColorContrast(
       blockMap.set(tokenKey, { finding, count: 1 });
     }
     findings.push(finding);
+  }
+
+  if (findings.length > maxFindings) {
+    // Prioritize errors ahead of warnings (and worst APCA |Lc| first) so
+    // capping output never hides later contrast errors behind earlier warnings.
+    findings.sort((a, b) => {
+      if (a.severity !== b.severity) {
+        return a.severity === "error" ? -1 : 1;
+      }
+      return (a.evidence?.lc ?? 0) - (b.evidence?.lc ?? 0);
+    });
+    return findings.slice(0, maxFindings);
   }
 
   return findings;
