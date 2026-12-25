@@ -1,5 +1,18 @@
 # Changelog
 
+## Release (2026-12-25)
+
+* @design-axioms/devtools 0.1.0-alpha.13 (minor)
+
+#### :rocket: Enhancement
+* `@design-axioms/devtools`
+  * [#40](https://github.com/design-axioms/axiomatic-devtools/pull/40) feat(devtools): graduate color-contrast and optical-grouping to alpha ([@wycats](https://github.com/wycats))
+  * [#39](https://github.com/design-axioms/axiomatic-devtools/pull/39) feat(devtools): structural remediation and color escape-hatch diagnosis ([@wycats](https://github.com/wycats))
+  * [#37](https://github.com/design-axioms/axiomatic-devtools/pull/37) Add nightly AXM_DEVTOOLS_COLOR_CONTRAST APCA audit and colorScheme emulation ([@wycats](https://github.com/wycats))
+
+#### Committers: 1
+- Yehuda Katz ([@wycats](https://github.com/wycats))
+
 ## Release (2026-12-24)
 
 * @design-axioms/devtools 0.1.0-alpha.12 (patch)
