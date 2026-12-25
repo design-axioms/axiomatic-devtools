@@ -18,6 +18,7 @@ Cross-pillar audit engine, Playwright runner, live browser overlay, and CLI for 
 Feature flags in [`packages/devtools/features.json`](./packages/devtools/features.json) use an ordered release-channel ladder (`off` < `nightly` < `alpha` < `beta` < `stable`, with future `lts` soak above `stable`). Nightly builds compile in `nightly` checks behind explicit opt-in activation (`--experimental` in the CLI, `{ experimental: true | [...] }` in `runEngineAudit` / `auditPage` / `auditUrl`, or the **Nightly** toggle in `<axm-devtools>`). On `alpha`, `beta`, and `stable` builds these modules are physically stripped out of the bundle, and requesting them records a `CheckStatus` of `"unsupported"` instead of silently reporting zero findings:
 
 - **`AXM_DEVTOOLS_OPTICAL_GROUPING` (`optical-grouping`)** — detects invisible hit-box / leading air collapsing ink-to-ink Gestalt contrast in dense vertical interactive lists lacking a non-proximity cue (indent step, rail, enclosure, or divider).
+- **`AXM_DEVTOOLS_COLOR_CONTRAST` (`color-contrast`)** — evaluates rendered HTML text elements against font-size/weight-aware APCA W3 (`0.0.98G-4g`) contrast floors across light and dark color schemes, calling out dark-mode polarity collapses and `opacity`-based text dimming.
 
 ## CLI
 

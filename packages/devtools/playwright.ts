@@ -29,6 +29,7 @@ import type {
 } from "./engine.ts";
 
 export type PointerRegime = "fine" | "coarse";
+export type ColorSchemePreference = "light" | "dark";
 
 export interface ViewportSpec {
   readonly name: string;
@@ -39,6 +40,8 @@ export interface ViewportSpec {
   readonly pointer?: PointerRegime;
   /** Emulate `@media (forced-colors: active)` during this viewport pass. */
   readonly forcedColors?: boolean;
+  /** Emulate `@media (prefers-color-scheme: light | dark)` during this viewport pass. */
+  readonly colorScheme?: ColorSchemePreference;
 }
 
 export const DEFAULT_VIEWPORTS: readonly ViewportSpec[] = [
@@ -95,6 +98,8 @@ export interface PageAuditOptions extends EngineAuditOptions {
   readonly fontScale?: number;
   /** Emulate `@media (forced-colors: active)` for this pass and restore `"none"` afterward. */
   readonly forcedColors?: boolean;
+  /** Emulate `@media (prefers-color-scheme: light | dark)` for this pass and restore the page's default afterward. */
+  readonly colorScheme?: ColorSchemePreference;
 }
 
 export interface UrlAuditOptions extends Omit<PageAuditOptions, "fontScale"> {
@@ -293,6 +298,7 @@ export async function auditPage(
   const emulateForcedColors = Boolean(
     options.forcedColors ?? viewport.forcedColors,
   );
+  const emulateColorScheme = options.colorScheme ?? viewport.colorScheme;
   const applyViewport = async (
     width: number,
     height: number,
@@ -309,8 +315,11 @@ export async function auditPage(
   };
 
   try {
-    if (emulateForcedColors) {
-      await page.emulateMedia({ forcedColors: "active" });
+    if (emulateForcedColors || emulateColorScheme) {
+      await page.emulateMedia({
+        ...(emulateForcedColors ? { forcedColors: "active" } : {}),
+        ...(emulateColorScheme ? { colorScheme: emulateColorScheme } : {}),
+      });
     }
     if (viewport.pointer === "coarse") {
       try {
@@ -520,8 +529,13 @@ export async function auditPage(
       checkStatuses,
     };
   } finally {
-    if (emulateForcedColors) {
-      await page.emulateMedia({ forcedColors: "none" }).catch(() => {});
+    if (emulateForcedColors || emulateColorScheme) {
+      await page
+        .emulateMedia({
+          ...(emulateForcedColors ? { forcedColors: "none" } : {}),
+          ...(emulateColorScheme ? { colorScheme: null } : {}),
+        })
+        .catch(() => {});
     }
     if (coarseCdp) {
       try {
@@ -573,78 +587,102 @@ export async function auditUrl(
     navigationTimeoutMs = 20000,
     ...pageOpts
   } = options;
-  await page.goto(url, { waitUntil, timeout: navigationTimeoutMs });
-  const reports: PageAuditReport[] = [];
-  const defaultProbeEnabled =
-    pageOpts.interaction !== false &&
-    (pageOpts.probe === undefined ? true : Boolean(pageOpts.probe));
-  const baseProbeCfg: InteractionProbeOptions =
-    typeof pageOpts.probe === "object" && pageOpts.probe !== null
-      ? pageOpts.probe
-      : {};
-  const seenOverlayTriggers = new Set<string>(
-    baseProbeCfg.seenOverlayTriggers ?? [],
-  );
-  let resizeProbed = false;
 
-  for (const vp of viewports) {
-    let vpProbe: boolean | InteractionProbeOptions = false;
-    if (defaultProbeEnabled) {
-      const shouldResize =
-        baseProbeCfg.resize !== undefined
-          ? baseProbeCfg.resize && !resizeProbed
-          : !resizeProbed && (vp.fontScale ?? 1) === 1;
-      const shouldProbeClicks =
-        baseProbeCfg.probeClicks ?? pageOpts.probeClicks ?? false;
-      vpProbe = {
-        ...baseProbeCfg,
-        resize: shouldResize,
-        overlay: baseProbeCfg.overlay ?? true,
-        scroll: baseProbeCfg.scroll ?? true,
-        probeClicks: shouldProbeClicks,
-        seenOverlayTriggers,
-      };
-    }
-
-    const report = await auditPage(page, vp, {
-      ...pageOpts,
-      probe: vpProbe,
-      checkLatch: pageOpts.checkLatch ?? (vp.fontScale ?? 1) === 1,
+  // Apply URL-level media emulation BEFORE navigation so pages that sample
+  // `matchMedia('(prefers-color-scheme: dark)')` or `(forced-colors: active)`
+  // once during initial boot observe the requested regime.
+  const urlColorScheme = pageOpts.colorScheme;
+  const urlForcedColors = Boolean(pageOpts.forcedColors);
+  if (urlColorScheme || urlForcedColors) {
+    await page.emulateMedia({
+      ...(urlColorScheme ? { colorScheme: urlColorScheme } : {}),
+      ...(urlForcedColors ? { forcedColors: "active" } : {}),
     });
-    if (report.interactionProbes?.resizeChecked) {
-      resizeProbed = true;
-    }
-    if (report.interactionProbes?.overlayTriggerKey) {
-      seenOverlayTriggers.add(report.interactionProbes.overlayTriggerKey);
-    }
-    reports.push(report);
   }
 
-  // Compare 100% vs 200% body font-size delta if both are present
-  const zoomDeltaFindings: DevtoolsFinding[] = [];
-  const base = reports.find((r) => (r.viewport.fontScale ?? 1) === 1);
-  const zoomed = reports.find((r) => (r.viewport.fontScale ?? 1) >= 2);
-  if (base && zoomed) {
-    const ratio =
-      zoomed.engine.zoomReadiness.bodyFontSizePx /
-      Math.max(1, base.engine.zoomReadiness.bodyFontSizePx);
-    if (ratio < 1.5) {
-      zoomDeltaFindings.push({
-        schemaVersion: 1,
-        check: "zoom-readiness",
-        rule: "zoom-readiness.scale-delta",
-        severity: "error",
-        confidence: "confirmed",
-        selector: "body",
-        message: `200% root font-size probe scaled body font only ${ratio.toFixed(2)}x (${base.engine.zoomReadiness.bodyFontSizePx}px -> ${zoomed.engine.zoomReadiness.bodyFontSizePx}px).`,
-        evidence: {
-          baseBodyPx: base.engine.zoomReadiness.bodyFontSizePx,
-          zoomedBodyPx: zoomed.engine.zoomReadiness.bodyFontSizePx,
-          ratio,
-        },
+  try {
+    await page.goto(url, { waitUntil, timeout: navigationTimeoutMs });
+    const reports: PageAuditReport[] = [];
+    const defaultProbeEnabled =
+      pageOpts.interaction !== false &&
+      (pageOpts.probe === undefined ? true : Boolean(pageOpts.probe));
+    const baseProbeCfg: InteractionProbeOptions =
+      typeof pageOpts.probe === "object" && pageOpts.probe !== null
+        ? pageOpts.probe
+        : {};
+    const seenOverlayTriggers = new Set<string>(
+      baseProbeCfg.seenOverlayTriggers ?? [],
+    );
+    let resizeProbed = false;
+
+    for (const vp of viewports) {
+      let vpProbe: boolean | InteractionProbeOptions = false;
+      if (defaultProbeEnabled) {
+        const shouldResize =
+          baseProbeCfg.resize !== undefined
+            ? baseProbeCfg.resize && !resizeProbed
+            : !resizeProbed && (vp.fontScale ?? 1) === 1;
+        const shouldProbeClicks =
+          baseProbeCfg.probeClicks ?? pageOpts.probeClicks ?? false;
+        vpProbe = {
+          ...baseProbeCfg,
+          resize: shouldResize,
+          overlay: baseProbeCfg.overlay ?? true,
+          scroll: baseProbeCfg.scroll ?? true,
+          probeClicks: shouldProbeClicks,
+          seenOverlayTriggers,
+        };
+      }
+
+      const report = await auditPage(page, vp, {
+        ...pageOpts,
+        probe: vpProbe,
+        checkLatch: pageOpts.checkLatch ?? (vp.fontScale ?? 1) === 1,
       });
+      if (report.interactionProbes?.resizeChecked) {
+        resizeProbed = true;
+      }
+      if (report.interactionProbes?.overlayTriggerKey) {
+        seenOverlayTriggers.add(report.interactionProbes.overlayTriggerKey);
+      }
+      reports.push(report);
+    }
+
+    // Compare 100% vs 200% body font-size delta if both are present
+    const zoomDeltaFindings: DevtoolsFinding[] = [];
+    const base = reports.find((r) => (r.viewport.fontScale ?? 1) === 1);
+    const zoomed = reports.find((r) => (r.viewport.fontScale ?? 1) >= 2);
+    if (base && zoomed) {
+      const ratio =
+        zoomed.engine.zoomReadiness.bodyFontSizePx /
+        Math.max(1, base.engine.zoomReadiness.bodyFontSizePx);
+      if (ratio < 1.5) {
+        zoomDeltaFindings.push({
+          schemaVersion: 1,
+          check: "zoom-readiness",
+          rule: "zoom-readiness.scale-delta",
+          severity: "error",
+          confidence: "confirmed",
+          selector: "body",
+          message: `200% root font-size probe scaled body font only ${ratio.toFixed(2)}x (${base.engine.zoomReadiness.bodyFontSizePx}px -> ${zoomed.engine.zoomReadiness.bodyFontSizePx}px).`,
+          evidence: {
+            baseBodyPx: base.engine.zoomReadiness.bodyFontSizePx,
+            zoomedBodyPx: zoomed.engine.zoomReadiness.bodyFontSizePx,
+            ratio,
+          },
+        });
+      }
+    }
+
+    return { url, reports, zoomDeltaFindings };
+  } finally {
+    if (urlColorScheme || urlForcedColors) {
+      await page
+        .emulateMedia({
+          ...(urlColorScheme ? { colorScheme: null } : {}),
+          ...(urlForcedColors ? { forcedColors: "none" } : {}),
+        })
+        .catch(() => {});
     }
   }
-
-  return { url, reports, zoomDeltaFindings };
 }

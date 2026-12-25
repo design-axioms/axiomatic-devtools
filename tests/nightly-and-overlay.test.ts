@@ -4,7 +4,7 @@ import { chromium, type Page } from "@playwright/test";
 import { buildSync } from "esbuild";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { auditPage } from "../packages/devtools/playwright.ts";
+import { auditPage, auditUrl } from "../packages/devtools/playwright.ts";
 
 async function mountOverlay(page: Page) {
   const bundle = buildSync({
@@ -150,6 +150,8 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
       const forbiddenTokens = [
         "optical-grouping",
         "AXM_DEVTOOLS_OPTICAL_GROUPING",
+        "color-contrast",
+        "AXM_DEVTOOLS_COLOR_CONTRAST",
         ...(hasAlpha
           ? []
           : [
@@ -789,6 +791,311 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
       assert.ok(
         Math.abs(boxTop - btnTop) <= 1,
         `expected highlight box on #tiny-1 (${btnTop}px), got ${boxTop}px`,
+      );
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it("emulates colorScheme in auditPage and runs nightly AXM_DEVTOOLS_COLOR_CONTRAST across light, dark, and forced-colors", async () => {
+    const isNightly = process.env.AXM_CHANNEL === "nightly";
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 800, height: 600 },
+      });
+      await page.setContent(`<!doctype html>
+        <html>
+          <head>
+            <style>
+              :root { color-scheme: light dark; }
+              body {
+                margin: 16px;
+                font: 16px/1.5 system-ui, sans-serif;
+                background: light-dark(#f7f7f7, #161513);
+                color: light-dark(#1a1a1a, #e8e6e1);
+              }
+              .muted-dark-bug { color: light-dark(#555555, #6c665d); font-size: 13px; }
+              .dim-wrap { opacity: 0.55; }
+              .dim-inner { opacity: 0.72; font-size: 12px; }
+              .sep { color: #b8b3ad; }
+              .bg-img { background-image: linear-gradient(90deg, #000, #fff); color: #777; }
+              .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+              pre .tok { color: #b392f0; font-size: 13px; }
+            </style>
+          </head>
+          <body>
+            <p id="ok-body">Readable body copy</p>
+            <p id="dark-fail" class="muted-dark-bug">Muted metadata that fails in dark mode</p>
+            <div class="dim-wrap"><span id="dim-num" class="dim-inner">02</span></div>
+            <span id="dot-sep" class="sep">·</span>
+            <span id="aria-hid" class="muted-dark-bug" aria-hidden="true">Hidden</span>
+            <span class="sr-only"><span id="sr-nested" style="color:#eee;background:#fff">Screen reader only</span></span>
+            <div style="background:#000;height:0"><span id="out-of-box" style="position:fixed;top:10px;left:10px;color:#fff">White on light canvas</span></div>
+            <p id="grad" class="bg-img">Over gradient</p>
+            <input id="low-input" type="text" value="Low contrast input" style="background:#f7f7f7;color:#d0d0d0;border:1px solid #999" />
+            <pre><code><span class="tok">class</span> <span class="tok">export</span></code></pre>
+            <pre><code><span class="tok">const</span></code></pre>
+          </body>
+        </html>`);
+
+      // 1. Light mode: ok-body and dark-fail pass, nested opacity-dimmed #dim-num fails, decorative/aria-hidden/gradient skipped.
+      const lightRep = await auditPage(
+        page,
+        { name: "desktop-800", width: 800, height: 600, fontScale: 1 },
+        {
+          interaction: false,
+          checkLatch: false,
+          colorScheme: "light",
+          experimental: ["color-contrast"],
+        },
+      );
+
+      // 2. Dark mode: colorScheme: "dark" activates light-dark() dark branch and restores default afterward.
+      const darkRep = await auditPage(
+        page,
+        { name: "desktop-800", width: 800, height: 600, fontScale: 1 },
+        {
+          interaction: false,
+          checkLatch: false,
+          colorScheme: "dark",
+          experimental: ["color-contrast"],
+        },
+      );
+      assert.equal(
+        await page.evaluate(
+          () => window.matchMedia("(prefers-color-scheme: dark)").matches,
+        ),
+        false,
+        "auditPage must restore prefers-color-scheme after colorScheme emulation",
+      );
+
+      if (!isNightly) {
+        assert.equal(
+          darkRep.checkStatuses.find((s) => s.check === "color-contrast")
+            ?.status,
+          "unsupported",
+          "non-nightly builds must report color-contrast as unsupported",
+        );
+        return;
+      }
+
+      assert.equal(
+        lightRep.findings.some((f) => f.selector === "p#ok-body"),
+        false,
+      );
+      assert.equal(
+        lightRep.findings.some((f) => f.selector === "p#dark-fail"),
+        false,
+        "p#dark-fail should pass in light mode",
+      );
+      assert.ok(
+        lightRep.findings.some(
+          (f) =>
+            f.rule === "color-contrast.opacity-dimmed" &&
+            f.selector === "span#dim-num" &&
+            f.feature === "AXM_DEVTOOLS_COLOR_CONTRAST",
+        ),
+        "nested opacity-dimmed text must be flagged with color-contrast.opacity-dimmed",
+      );
+      assert.equal(
+        lightRep.findings.some(
+          (f) =>
+            f.selector === "span#dot-sep" ||
+            f.selector === "span#aria-hid" ||
+            f.selector === "span#sr-nested" ||
+            f.selector === "p#grad",
+        ),
+        false,
+        "decorative punctuation, aria-hidden, sr-only descendants, and background-image elements must be skipped",
+      );
+      assert.ok(
+        lightRep.findings.some(
+          (f) =>
+            f.rule === "color-contrast.apca-text" &&
+            f.selector === "span#out-of-box" &&
+            f.severity === "error",
+        ),
+        "fixed-position text outside a 0-height dark ancestor must composite against the painted canvas, not the ancestor",
+      );
+
+      // In dark mode, p#dark-fail and input#low-input drop below APCA error floor,
+      // and each separate <pre> deduplicates its own .tok spans independently.
+      assert.ok(
+        darkRep.findings.some(
+          (f) =>
+            f.rule === "color-contrast.apca-text" &&
+            f.selector === "p#dark-fail" &&
+            f.severity === "error",
+        ),
+        "dark-mode polarity collapse on p#dark-fail must trigger color-contrast.apca-text error",
+      );
+      assert.ok(
+        lightRep.findings.some(
+          (f) =>
+            f.rule === "color-contrast.apca-text" &&
+            f.selector === "input#low-input" &&
+            f.severity === "error",
+        ),
+        "rendered <input value> text must be checked for APCA contrast",
+      );
+      const tokFindings = darkRep.findings.filter(
+        (f) => f.selector === "span.tok",
+      );
+      assert.equal(
+        tokFindings.length,
+        2,
+        "identical syntax tokens should deduplicate within each <pre> without colliding across separate <pre> blocks",
+      );
+      assert.equal(
+        (tokFindings[0]!.evidence as { occurrences?: number }).occurrences,
+        2,
+      );
+
+      // 3. auditUrl applies colorScheme BEFORE navigation so boot-time matchMedia scripts observe it.
+      await page.route("http://boot-scheme.local/", (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "text/html",
+          body: `<!doctype html><html><head><style>
+            body { margin: 0; font-size: 16px; background: #fff; color: #111; }
+            html[data-boot-dark="true"] body { background: #161513; color: #6c665d; }
+          </style><script>
+            if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
+              document.documentElement.setAttribute("data-boot-dark", "true");
+            }
+          </script></head><body><p id="boot-text">Boot dark test</p></body></html>`,
+        }),
+      );
+      const urlDark = await auditUrl(
+        page,
+        "http://boot-scheme.local/",
+        [{ name: "desktop-800", width: 800, height: 600, fontScale: 1 }],
+        {
+          interaction: false,
+          probe: false,
+          checkLatch: false,
+          colorScheme: "dark",
+          experimental: ["color-contrast"],
+        },
+      );
+      assert.ok(
+        urlDark.reports[0]!.findings.some(
+          (f) => f.check === "color-contrast" && f.selector === "p#boot-text",
+        ),
+        "auditUrl must emulate colorScheme before page.goto so boot-time matchMedia scripts observe dark mode",
+      );
+
+      // 4. Direct text inside <body>, -webkit-text-fill-color, empty input ::placeholder (with its own font-size),
+      //    display: contents direct text, and symbol-only interactive button labels are all audited.
+      await page.setContent(`<!doctype html><html><head><style>
+        #bad-ph::placeholder { font-size: 12px; color: #b4b4b4; opacity: 1; }
+      </style></head><body style="color:#eee;background:#fff">
+        Unreadable body text
+        <span id="fill-override" style="color:#000;-webkit-text-fill-color:#fff;background:#fff">Fill override</span>
+        <input id="bad-ph" type="text" placeholder="Email" style="font-size:24px;background:#fff;color:#111;border:1px solid #999" />
+        <div id="contents-text" style="display:contents;color:#fff">Unreadable contents text</div>
+        <button id="plus-btn" type="button" style="color:#fff;background:#fff;border:1px solid #999">+</button>
+        <div style="visibility:hidden"><span id="vis-override" style="visibility:visible;color:#fff;background:#fff">Visible inside hidden</span></div>
+      </body></html>`);
+      const bodyTextRep = await auditPage(
+        page,
+        { name: "desktop-800", width: 800, height: 600, fontScale: 1 },
+        {
+          interaction: false,
+          checkLatch: false,
+          experimental: ["color-contrast"],
+        },
+      );
+      assert.ok(
+        bodyTextRep.findings.some(
+          (f) => f.rule === "color-contrast.apca-text" && f.selector === "body",
+        ),
+        "direct text children of <body> must be audited for APCA contrast",
+      );
+      assert.ok(
+        bodyTextRep.findings.some(
+          (f) =>
+            f.rule === "color-contrast.apca-text" &&
+            f.selector === "span#fill-override",
+        ),
+        "-webkit-text-fill-color override must be evaluated instead of raw color",
+      );
+      assert.ok(
+        bodyTextRep.findings.some(
+          (f) =>
+            f.check === "color-contrast" &&
+            f.selector === "input#bad-ph" &&
+            f.severity === "error",
+        ),
+        "visible ::placeholder text must use ::placeholder typography thresholds (12px error, not 24px warning)",
+      );
+      assert.ok(
+        bodyTextRep.findings.some(
+          (f) =>
+            f.check === "color-contrast" &&
+            f.selector === "div#contents-text" &&
+            f.severity === "error",
+        ),
+        "direct text inside display: contents elements must be audited",
+      );
+      assert.ok(
+        bodyTextRep.findings.some(
+          (f) =>
+            f.check === "color-contrast" &&
+            f.selector === "button#plus-btn" &&
+            f.severity === "error",
+        ),
+        "symbol-only interactive button labels like '+' must not be skipped as decorative punctuation",
+      );
+      assert.ok(
+        bodyTextRep.findings.some(
+          (f) =>
+            f.check === "color-contrast" &&
+            f.selector === "span#vis-override" &&
+            f.severity === "error",
+        ),
+        "visibility: visible child inside visibility: hidden ancestor must still be audited",
+      );
+
+      // Propagated body background stays undimmed on canvas while body opacity dims child text.
+      await page.setContent(
+        `<!doctype html><html><body style="background:#000;color:#fff;opacity:0.5"><p id="body-op">Dimmed on black canvas</p></body></html>`,
+      );
+      const bodyOpRep = await auditPage(
+        page,
+        { name: "desktop-800", width: 800, height: 600, fontScale: 1 },
+        {
+          interaction: false,
+          checkLatch: false,
+          experimental: ["color-contrast"],
+        },
+      );
+      assert.ok(
+        bodyOpRep.findings.some(
+          (f) =>
+            f.rule === "color-contrast.opacity-dimmed" &&
+            f.selector === "p#body-op" &&
+            f.severity === "error",
+        ),
+        "propagated body background must not be dimmed by body opacity",
+      );
+
+      // 5. Under forced-colors: active, color-contrast records CheckStatus "skipped".
+      const fcRep = await auditPage(
+        page,
+        { name: "desktop-800", width: 800, height: 600, fontScale: 1 },
+        {
+          interaction: false,
+          checkLatch: false,
+          forcedColors: true,
+          experimental: ["color-contrast"],
+        },
+      );
+      assert.equal(
+        fcRep.checkStatuses.find((s) => s.check === "color-contrast")?.status,
+        "skipped",
+        "color-contrast must report CheckStatus 'skipped' under forced-colors: active",
       );
     } finally {
       await browser.close();

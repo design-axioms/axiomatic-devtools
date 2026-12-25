@@ -31,25 +31,29 @@ describe("@design-axioms/features manifest compiler", () => {
     assert.equal(nightlyFlags.AXM_DEVTOOLS_SIBLING_COHERENCE, true);
     assert.equal(nightlyFlags.AXM_DEVTOOLS_OPTICAL_GROUPING, true);
     assert.equal(nightlyFlags.AXM_DEVTOOLS_FORCED_COLORS_STATE, true);
+    assert.equal(nightlyFlags.AXM_DEVTOOLS_COLOR_CONTRAST, true);
 
     assert.equal(alphaFlags.AXM_DEVTOOLS_STICKY_VIEWPORT, true);
     assert.equal(alphaFlags.AXM_DEVTOOLS_SIBLING_COHERENCE, true);
     assert.equal(alphaFlags.AXM_DEVTOOLS_OPTICAL_GROUPING, false);
     assert.equal(alphaFlags.AXM_DEVTOOLS_FORCED_COLORS_STATE, true);
+    assert.equal(alphaFlags.AXM_DEVTOOLS_COLOR_CONTRAST, false);
 
     assert.equal(betaFlags.AXM_DEVTOOLS_STICKY_VIEWPORT, false);
     assert.equal(betaFlags.AXM_DEVTOOLS_SIBLING_COHERENCE, false);
     assert.equal(betaFlags.AXM_DEVTOOLS_FORCED_COLORS_STATE, false);
+    assert.equal(betaFlags.AXM_DEVTOOLS_COLOR_CONTRAST, false);
     assert.equal(stableFlags.AXM_DEVTOOLS_STICKY_VIEWPORT, false);
     assert.equal(stableFlags.AXM_DEVTOOLS_SIBLING_COHERENCE, false);
     assert.equal(stableFlags.AXM_DEVTOOLS_FORCED_COLORS_STATE, false);
+    assert.equal(stableFlags.AXM_DEVTOOLS_COLOR_CONTRAST, false);
 
     assert.equal(isChannelIncluded("off", "nightly"), false);
     assert.equal(isChannelIncluded("stable", "alpha"), true);
     assert.equal(isChannelIncluded("beta", "alpha"), true);
     assert.equal(isChannelIncluded("alpha", "beta"), false);
 
-    assert.equal(activeExperimentalEntries(manifest, "nightly").length, 1);
+    assert.equal(activeExperimentalEntries(manifest, "nightly").length, 2);
     assert.equal(activeExperimentalEntries(manifest, "alpha").length, 0);
     assert.equal(activeExperimentalEntries(manifest, "beta").length, 0);
     assert.equal(activeExperimentalEntries(manifest, "stable").length, 0);
@@ -139,6 +143,11 @@ describe("@design-axioms/features manifest compiler", () => {
       existsSync(join(expDir, "optical-grouping.js")),
       isNightly,
       `expected optical-grouping.js presence to be ${isNightly}`,
+    );
+    assert.equal(
+      existsSync(join(expDir, "color-contrast.js")),
+      isNightly,
+      `expected color-contrast.js presence to be ${isNightly}`,
     );
     assert.equal(
       existsSync(join(expDir, "forced-colors-state.js")),

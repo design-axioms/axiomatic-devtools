@@ -2,6 +2,7 @@ import { chromium } from "@playwright/test";
 import {
   auditUrl,
   DEFAULT_VIEWPORTS,
+  type ColorSchemePreference,
   type NavigationWaitUntil,
 } from "./playwright.ts";
 
@@ -9,7 +10,7 @@ function printHelp(): void {
   console.log(`axm-devtools — Cross-pillar audit CLI for Axiomatic
 
 Usage:
-  axm-devtools audit <url> [--json] [--no-interaction] [--no-probe] [--probe-clicks] [--no-latch] [--forced-colors] [--wait-until=load|domcontentloaded|networkidle|commit] [--experimental[=a,b]]
+  axm-devtools audit <url> [--json] [--no-interaction] [--no-probe] [--probe-clicks] [--no-latch] [--dark | --color-scheme=light|dark] [--forced-colors] [--wait-until=load|domcontentloaded|networkidle|commit] [--experimental[=a,b]]
 
 Checks (stable):
   1. Document + container-level horizontal overflow attribution
@@ -25,10 +26,27 @@ Options:
   --no-probe                   Skip Layer 1b behavioral probes (Tab, Escape, resize)
   --probe-clicks               Also click safe toggle buttons for label-swap detection
   --no-latch                   Skip width-sweep path-independence latch check
+  --dark                       Shorthand for --color-scheme=dark
+  --color-scheme=light|dark    Emulate @media (prefers-color-scheme) during the audit
   --forced-colors              Emulate @media (forced-colors: active) during the audit
   --wait-until=<event>         Navigation readiness: load (default), domcontentloaded, networkidle, commit
   --experimental[=c1,c2]       Opt into nightly experimental checks (nightly builds only)
 `);
+}
+
+function parseColorSchemeFlag(
+  args: readonly string[],
+): ColorSchemePreference | undefined {
+  for (const arg of args) {
+    if (arg === "--dark") return "dark";
+    if (!arg.startsWith("--color-scheme=")) continue;
+    const value = arg.slice("--color-scheme=".length).trim().toLowerCase();
+    if (value === "light" || value === "dark") return value;
+    throw new Error(
+      `Invalid --color-scheme="${value}" (expected light or dark).`,
+    );
+  }
+  return undefined;
 }
 
 function parseWaitUntilFlag(
@@ -88,6 +106,7 @@ async function main(): Promise<void> {
   const probeClicks = args.includes("--probe-clicks");
   const checkLatch = !args.includes("--no-latch");
   const forcedColors = args.includes("--forced-colors");
+  const colorScheme = parseColorSchemeFlag(args);
   const experimental = parseExperimentalFlag(args);
   const waitUntil = parseWaitUntilFlag(args);
 
@@ -100,6 +119,7 @@ async function main(): Promise<void> {
       probe,
       ...(probeClicks ? { probeClicks: true } : {}),
       checkLatch,
+      ...(colorScheme ? { colorScheme } : {}),
       ...(forcedColors ? { forcedColors: true } : {}),
       ...(experimental !== undefined ? { experimental } : {}),
       ...(waitUntil ? { waitUntil } : {}),
