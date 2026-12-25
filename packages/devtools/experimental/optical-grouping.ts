@@ -447,7 +447,7 @@ export function checkOpticalGrouping(
             severity: "warning",
             confidence: "observed",
             selector: describeElement(inner),
-            message: `Optical ink gap inside ${describeElement(inner)} is ${Math.round(opticalGapInPx)}px (${Math.round(boxGapInPx)}px box gap + ${Math.round(hitAirInPx)}px hit/leading air) vs. ${Math.round(opticalGapOutPx)}px to next sibling (ratio ${opticalRatio.toFixed(2)}x < ${minRatio}x) with no non-proximity cue.`,
+            message: `Optical ink gap inside ${describeElement(inner)} is ${Math.round(opticalGapInPx)}px (${Math.round(boxGapInPx)}px box gap + ${Math.round(hitAirInPx)}px hit/leading air) vs. ${Math.round(opticalGapOutPx)}px to next sibling (ratio ${opticalRatio.toFixed(2)}x < ${minRatio}x) with no non-proximity cue. Add a structural cue—data-axm-enclosure, data-axm-divider, a 2-edge indent step, or a hairline rail—or widen outer group separation so hit-box padding does not erase Gestalt grouping.`,
             evidence: {
               boxGapInPx: Number(boxGapInPx.toFixed(1)),
               boxGapOutPx: Number(boxGapOutPx.toFixed(1)),

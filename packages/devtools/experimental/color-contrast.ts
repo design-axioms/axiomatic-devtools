@@ -16,6 +16,12 @@ import {
   type DevtoolsFinding,
 } from "../types.ts";
 
+export type ColorContrastDiagnosis =
+  | "opacity-escape-hatch"
+  | "color-escape-hatch"
+  | "syntax-token"
+  | "unaxiomatized-color";
+
 export interface ColorContrastEvidence extends Record<string, unknown> {
   readonly lc: number;
   readonly signedLc: number;
@@ -28,6 +34,8 @@ export interface ColorContrastEvidence extends Record<string, unknown> {
   readonly opacityDimmed: boolean;
   readonly effectiveOpacity: number;
   readonly inCode: boolean;
+  readonly solvedColorContext: boolean;
+  readonly diagnosis: ColorContrastDiagnosis;
   readonly occurrences?: number;
 }
 
@@ -580,6 +588,21 @@ const SKIPPED_TAGS = new Set([
   "option",
 ]);
 
+const SOLVED_COLOR_TOKENS = [
+  "--axm-surface",
+  "--axm-text-high",
+  "--axm-text-strong",
+  "--axm-text-subtle",
+  "--axm-text-subtlest",
+] as const;
+
+function hasSolvedColorContext(style: CSSStyleDeclaration): boolean {
+  for (const prop of SOLVED_COLOR_TOKENS) {
+    if (style.getPropertyValue(prop).trim()) return true;
+  }
+  return false;
+}
+
 /**
  * Audits visible HTML text elements for APCA W3 (`0.0.98G-4g`) contrast
  * adequacy, flagging dark-mode polarity collapses and `opacity`-based text
@@ -673,9 +696,36 @@ export function checkColorContrast(
     const bgStr = formatRgb(paint.bg);
     const selector = describeElement(el);
 
-    // Deduplicate identical syntax-token findings scoped to each individual <pre> element
-    // and typography threshold tier so smaller-font errors are never collapsed into warnings.
-    const tokenKey = `${selector}|${fgStr}|${bgStr}|${minErrorLc}|${minWarnLc}|${severity}`;
+    const hasSolvedTokens = hasSolvedColorContext(style);
+    let diagnosis: ColorContrastDiagnosis;
+    let rule: string;
+    let guidance: string;
+    if (opacityDimmed) {
+      diagnosis = "opacity-escape-hatch";
+      rule = "color-contrast.opacity-dimmed";
+      guidance = hasSolvedTokens
+        ? ` Effective opacity is ${paint.effectiveOpacity.toFixed(2)}; replace opacity dimming with a solved Axiomatic text grade (.text-subtle / .text-subtlest) so contrast holds across light and dark polarity.`
+        : ` Effective opacity is ${paint.effectiveOpacity.toFixed(2)}; avoid dimming text with opacity—use @design-axioms/color solved text grades (.text-subtle / .text-subtlest) so contrast holds across light and dark polarity.`;
+    } else if (inCode) {
+      diagnosis = "syntax-token";
+      rule = "color-contrast.apca-text";
+      guidance =
+        " Syntax token color falls below the APCA floor on this surface; adjust the code theme token for this color scheme.";
+    } else if (hasSolvedTokens) {
+      diagnosis = "color-escape-hatch";
+      rule = "color-contrast.escape-hatch";
+      guidance =
+        " Steps outside solved Axiomatic Color tokens on this surface; pair a semantic .surface-* container with a solved text grade (.text-high / .text-strong / .text-subtle / .text-subtlest) instead of hardcoded color or background overrides.";
+    } else {
+      diagnosis = "unaxiomatized-color";
+      rule = "color-contrast.apca-text";
+      guidance =
+        " Declare a semantic surface and solved text grade (@design-axioms/color .surface-* + .text-strong / .text-subtle) so APCA contrast holds automatically across light and dark modes.";
+    }
+
+    // Deduplicate identical syntax-token findings scoped to each individual <pre> element,
+    // typography threshold tier, and diagnosis so distinct rules/severities are never collapsed.
+    const tokenKey = `${selector}|${fgStr}|${bgStr}|${minErrorLc}|${minWarnLc}|${severity}|${diagnosis}`;
     if (preEl) {
       const existing = codeBlockSeen.get(preEl)?.get(tokenKey);
       if (existing) {
@@ -688,13 +738,7 @@ export function checkColorContrast(
       }
     }
 
-    const rule = opacityDimmed
-      ? "color-contrast.opacity-dimmed"
-      : "color-contrast.apca-text";
     const sample = text.length > 36 ? `${text.slice(0, 35)}…` : text;
-    const guidance = opacityDimmed
-      ? ` Effective opacity is ${paint.effectiveOpacity.toFixed(2)}; replace opacity dimming with a solved text grade (.text-subtle / .text-subtlest) so contrast holds across light and dark polarity.`
-      : "";
     const finding: ColorContrastFinding = attachElementRef(
       {
         schemaVersion: 1,
@@ -717,6 +761,8 @@ export function checkColorContrast(
           opacityDimmed,
           effectiveOpacity: Number(paint.effectiveOpacity.toFixed(3)),
           inCode,
+          solvedColorContext: hasSolvedTokens,
+          diagnosis,
         },
       },
       el,

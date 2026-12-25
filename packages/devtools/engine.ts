@@ -221,7 +221,7 @@ export function checkOverflow(doc: Document): {
             severity: "error",
             confidence: "confirmed",
             selector: describeElement(o.el),
-            message: `Extends ${Math.round(o.right - viewportRight)}px past the ${viewportRight}px viewport (document scrollWidth=${docEl.scrollWidth}px).`,
+            message: `Extends ${Math.round(o.right - viewportRight)}px past the ${viewportRight}px viewport (document scrollWidth=${docEl.scrollWidth}px). Replace fixed widths with adaptive @design-axioms/layout primitives (Switcher, Grid, or <axiomatic-scroll> / Shelf) so content adapts to its slot.`,
             evidence: {
               overflowPx: Math.round(o.right - viewportRight),
               documentOverflowPx: docOverflow,
@@ -244,7 +244,7 @@ export function checkOverflow(doc: Document): {
             severity: "error",
             confidence: "confirmed",
             selector: "html",
-            message: `Document overflows viewport horizontally by ${docOverflow}px.`,
+            message: `Document overflows viewport horizontally by ${docOverflow}px. Replace fixed widths with adaptive @design-axioms/layout primitives (Switcher, Grid, or <axiomatic-scroll> / Shelf) so content fits the viewport.`,
             evidence: { documentOverflowPx: docOverflow },
           },
           docEl,
@@ -300,7 +300,7 @@ export function checkOverflow(doc: Document): {
             severity: "warning",
             confidence: "observed",
             selector: describeElement(el),
-            message: `Container overflows internally by ${Math.round(spill)}px (scrollWidth=${el.scrollWidth}px > clientWidth=${el.clientWidth}px, overflow-x: ${style.overflowX}).`,
+            message: `Container overflows internally by ${Math.round(spill)}px (scrollWidth=${el.scrollWidth}px > clientWidth=${el.clientWidth}px, overflow-x: ${style.overflowX}). Wrap intentional horizontal overflow in <axiomatic-scroll> or a Layout Shelf, truncate single-line labels with text-overflow: ellipsis, or let items adapt via Switcher / min-inline-size: 0.`,
             evidence: {
               spillPx: Math.round(spill),
               scrollWidth: el.scrollWidth,
@@ -368,7 +368,7 @@ export function checkZoomReadiness(doc: Document): {
           severity: "error",
           confidence: "confirmed",
           selector: "html",
-          message: `Stylesheets declare ${pxFontRuleCount} fixed px font-size rules and 0 rem lengths; root font-size preferences will not scale typography.`,
+          message: `Stylesheets declare ${pxFontRuleCount} fixed px font-size rules and 0 rem lengths; root font-size preferences will not scale typography. Author font sizes in rem so 200% browser text zoom scales cleanly.`,
           evidence: {
             htmlFontSizePx,
             bodyFontSizePx,
@@ -389,7 +389,7 @@ export function checkZoomReadiness(doc: Document): {
           severity: "warning",
           confidence: "observed",
           selector: "html",
-          message: `Found ${pxFontRuleCount} fixed px font-size declarations vs. ${remRuleCount} rem rules; some text may ignore root font-size scaling.`,
+          message: `Found ${pxFontRuleCount} fixed px font-size declarations vs. ${remRuleCount} rem rules; some text may ignore root font-size scaling. Migrate fixed px font sizes to rem so 200% text zoom scales uniformly.`,
           evidence: {
             htmlFontSizePx,
             bodyFontSizePx,
@@ -500,7 +500,7 @@ export function checkLayoutAndGaps(doc: Document): {
                   severity: "warning",
                   confidence: "observed",
                   selector: describeElement(el),
-                  message: `Open inner block gap (${rowGapPx}px) exceeds enclosing ${describeElement(parent)} gap (${pRowGap}px) without an enclosure boundary.`,
+                  message: `Open inner block gap (${rowGapPx}px) exceeds enclosing ${describeElement(parent)} gap (${pRowGap}px) without an enclosure boundary. Add a data-axm-enclosure (e.g. data-axm-enclosure="card") between the groups, or tighten the inner group's data-axm-attachment tier so inner separation stays smaller than outer separation.`,
                   evidence: {
                     innerSelector: describeElement(el),
                     outerSelector: describeElement(parent),
