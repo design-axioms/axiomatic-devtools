@@ -428,9 +428,12 @@ function resolvePaint(
     hasBgImage = true;
   }
   const elOpRaw = Number.parseFloat(elStyle.opacity);
-  const elOpacity = Number.isFinite(elOpRaw)
-    ? Math.max(0, Math.min(1, elOpRaw))
-    : 1;
+  const elOpacity =
+    elStyle.display === "contents"
+      ? 1
+      : Number.isFinite(elOpRaw)
+        ? Math.max(0, Math.min(1, elOpRaw))
+        : 1;
   effectiveOpacity *= elOpacity;
 
   // Porter-Duff source-over is associative, so walking bottom-up from `el` to
@@ -443,9 +446,12 @@ function resolvePaint(
   while (cur) {
     const st = view.getComputedStyle(cur);
     const opRaw = Number.parseFloat(st.opacity);
-    const nodeOpacity = Number.isFinite(opRaw)
-      ? Math.max(0, Math.min(1, opRaw))
-      : 1;
+    const nodeOpacity =
+      st.display === "contents"
+        ? 1
+        : Number.isFinite(opRaw)
+          ? Math.max(0, Math.min(1, opRaw))
+          : 1;
     effectiveOpacity *= nodeOpacity;
 
     const isCanvasSource =
