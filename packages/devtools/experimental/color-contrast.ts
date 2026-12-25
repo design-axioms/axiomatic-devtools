@@ -271,16 +271,23 @@ function isVisuallyHidden(
     ) {
       return true;
     }
-    const clips =
-      st.overflow === "hidden" ||
-      st.overflow === "clip" ||
-      st.overflowX === "hidden" ||
-      st.overflowX === "clip" ||
-      st.overflowY === "hidden" ||
-      st.overflowY === "clip";
-    if (clips) {
+    const clipsX = st.overflowX === "hidden" || st.overflowX === "clip";
+    const clipsY = st.overflowY === "hidden" || st.overflowY === "clip";
+    if (clipsX || clipsY) {
       const r = cur.getBoundingClientRect();
       if (r.width <= 2 && r.height <= 2) return true;
+      if (
+        clipsX &&
+        (rect.right <= r.left + 0.5 || rect.left >= r.right - 0.5)
+      ) {
+        return true;
+      }
+      if (
+        clipsY &&
+        (rect.bottom <= r.top + 0.5 || rect.top >= r.bottom - 0.5)
+      ) {
+        return true;
+      }
     }
     cur = cur.parentElement;
   }
@@ -438,13 +445,16 @@ function resolvePaint(
 
   const elIsCanvasSource =
     el === htmlEl || (el === bodyEl && bodyPropagatedToCanvas);
-  const elLocalBg: Rgba =
-    elStyle.display === "contents" || elIsCanvasSource
-      ? [0, 0, 0, 0]
-      : parseColor(elStyle.backgroundColor);
-  if (
-    elStyle.display !== "contents" &&
+  const elCoversText =
     !elIsCanvasSource &&
+    elStyle.display !== "contents" &&
+    (el === bodyEl ||
+      rectCoversPoint(el.getBoundingClientRect(), sampleX, sampleY));
+  const elLocalBg: Rgba = elCoversText
+    ? parseColor(elStyle.backgroundColor)
+    : [0, 0, 0, 0];
+  if (
+    elCoversText &&
     elStyle.backgroundImage &&
     elStyle.backgroundImage !== "none"
   ) {
