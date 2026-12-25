@@ -1,5 +1,6 @@
 /**
- * Nightly experimental check: Optical grouping collapse (`optical-grouping.collapse`).
+ * Advisory check (`AXM_DEVTOOLS_OPTICAL_GROUPING`):
+ * Optical grouping collapse audit.
  *
  * Measures actual ink-to-ink vertical distance (via `Range.getBoundingClientRect()`
  * on text leaves tightened by font half-leading) versus CSS box gap to detect
@@ -13,14 +14,15 @@
  * including wrapped disclosure/section groups (`<li><details><ul/></details></li>`,
  * `<section><header/><ul/></section>`).
  *
- * @experimental AXM_DEVTOOLS_OPTICAL_GROUPING
+ * Enabled by default in `alpha` and `nightly` builds and dead-code-stripped
+ * from `beta` and `stable` builds via `@design-axioms/features`.
  */
 import {
   attachElementRef,
   describeElement,
   isElementVisible,
   type DevtoolsFinding,
-} from "../types.ts";
+} from "./types.ts";
 
 export interface OpticalGroupingEvidence extends Record<string, unknown> {
   readonly boxGapInPx: number;
@@ -368,8 +370,6 @@ function hasNonProximityCue(
 /**
  * Audits nested vertical interactive groups for invisible hit-box air collapsing
  * optical Gestalt grouping below `minRatio` (default `1.5x`).
- *
- * @experimental AXM_DEVTOOLS_OPTICAL_GROUPING
  */
 export function checkOpticalGrouping(
   doc: Document = document,
@@ -443,7 +443,6 @@ export function checkOpticalGrouping(
             schemaVersion: 1,
             check: "optical-grouping",
             rule: "optical-grouping.collapse",
-            feature: "AXM_DEVTOOLS_OPTICAL_GROUPING",
             severity: "warning",
             confidence: "observed",
             selector: describeElement(inner),

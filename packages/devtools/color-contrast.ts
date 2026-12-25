@@ -1,20 +1,21 @@
 /**
- * Experimental nightly check (`AXM_DEVTOOLS_COLOR_CONTRAST`):
- * APCA text contrast and dark-mode polarity audit.
+ * Advisory check (`AXM_DEVTOOLS_COLOR_CONTRAST`):
+ * APCA text contrast, dark-mode polarity, and escape-hatch audit.
  *
  * Resolves any CSS color syntax (`oklch()`, `light-dark()`, `color-mix()`,
  * `color(srgb ...)`, `rgb()`, `hsl()`) via Canvas 2D, composites translucent
  * backgrounds and `opacity` stacking groups along the ancestor chain, and
  * evaluates APCA W3 (0.0.98G-4g) `|Lc|` against font-size/weight-aware floors.
  *
- * Physically absent from `alpha`, `beta`, and `stable` builds via `@design-axioms/features`.
+ * Enabled by default in `alpha` and `nightly` builds and dead-code-stripped
+ * from `beta` and `stable` builds via `@design-axioms/features`.
  */
 import {
   attachElementRef,
   describeElement,
   isElementVisible,
   type DevtoolsFinding,
-} from "../types.ts";
+} from "./types.ts";
 
 export type ColorContrastDiagnosis =
   | "opacity-escape-hatch"
@@ -744,7 +745,6 @@ export function checkColorContrast(
         schemaVersion: 1,
         check: "color-contrast",
         rule,
-        feature: "AXM_DEVTOOLS_COLOR_CONTRAST",
         severity,
         confidence: severity === "error" ? "confirmed" : "observed",
         selector,

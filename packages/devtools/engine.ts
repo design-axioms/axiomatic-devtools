@@ -46,13 +46,32 @@ import {
   type StickyViewportFinding,
   type StickyViewportOptions,
 } from "./sticky-viewport.ts";
-import { checkOpticalGrouping } from "./experimental/optical-grouping.ts";
-import { checkColorContrast } from "./experimental/color-contrast.ts";
+import {
+  checkOpticalGrouping as runOpticalGrouping,
+  type OpticalGroupingFinding,
+  type OpticalGroupingOptions,
+} from "./optical-grouping.ts";
+import {
+  checkColorContrast as runColorContrast,
+  type ColorContrastFinding,
+  type ColorContrastOptions,
+} from "./color-contrast.ts";
 
+export type {
+  ColorContrastDiagnosis,
+  ColorContrastEvidence,
+  ColorContrastFinding,
+  ColorContrastOptions,
+} from "./color-contrast.ts";
 export type {
   ForcedColorsStateEvidence,
   ForcedColorsStateFinding,
 } from "./forced-colors-state.ts";
+export type {
+  OpticalGroupingEvidence,
+  OpticalGroupingFinding,
+  OpticalGroupingOptions,
+} from "./optical-grouping.ts";
 export type {
   SiblingCoherenceEvidence,
   SiblingCoherenceFinding,
@@ -62,6 +81,39 @@ export type {
   StickyViewportFinding,
   StickyViewportOptions,
 } from "./sticky-viewport.ts";
+
+/**
+ * Advisory check auditing rendered HTML text elements against APCA W3
+ * (`0.0.98G-4g`) contrast floors across light and dark color schemes,
+ * distinguishing escape-hatch overrides on solved Axiomatic Color surfaces
+ * from un-axiomatized colors (`AXM_DEVTOOLS_COLOR_CONTRAST`). Dead-code-stripped
+ * in build channels above its manifest channel (`beta`/`stable`).
+ */
+export function checkColorContrast(
+  doc: Document = document,
+  options: ColorContrastOptions = {},
+): ColorContrastFinding[] {
+  if (globalThis.__AXM_FEATURE_AXM_DEVTOOLS_COLOR_CONTRAST) {
+    return runColorContrast(doc, options);
+  }
+  return [];
+}
+
+/**
+ * Advisory check auditing nested vertical interactive lists and disclosure
+ * trees for invisible hit-box / leading air collapsing optical Gestalt
+ * grouping (`AXM_DEVTOOLS_OPTICAL_GROUPING`). Dead-code-stripped in build
+ * channels above its manifest channel (`beta`/`stable`).
+ */
+export function checkOpticalGrouping(
+  doc: Document = document,
+  options: OpticalGroupingOptions = {},
+): OpticalGroupingFinding[] {
+  if (globalThis.__AXM_FEATURE_AXM_DEVTOOLS_OPTICAL_GROUPING) {
+    return runOpticalGrouping(doc, options);
+  }
+  return [];
+}
 
 /**
  * Advisory check auditing visible top-anchored sticky/fixed headers for excessive
@@ -140,42 +192,13 @@ export function buildChannel(): BuildChannel {
 }
 
 /**
- * Returns the experimental in-page checks compiled into this build.
- * On `stable` builds, `esbuild` replaces every `__AXM_FEATURE_*` flag with
- * `false` and tree-shakes the experimental modules completely out of the bundle.
+ * Returns the nightly-only experimental in-page checks compiled into this build.
+ * On `alpha`, `beta`, and `stable` builds (and on `nightly` when all checks
+ * have graduated to `alpha` or above), this returns an empty list and `esbuild`
+ * tree-shakes any gated nightly modules completely out of the bundle.
  */
 export function availableExperimentalChecks(): readonly InPageCheck[] {
-  const checks: InPageCheck[] = [];
-  if (globalThis.__AXM_FEATURE_AXM_DEVTOOLS_OPTICAL_GROUPING) {
-    checks.push({
-      id: "optical-grouping",
-      feature: "AXM_DEVTOOLS_OPTICAL_GROUPING",
-      run: (doc) => checkOpticalGrouping(doc),
-    });
-  }
-  if (globalThis.__AXM_FEATURE_AXM_DEVTOOLS_COLOR_CONTRAST) {
-    checks.push({
-      id: "color-contrast",
-      feature: "AXM_DEVTOOLS_COLOR_CONTRAST",
-      precondition: (doc) => {
-        const view = doc.defaultView;
-        if (
-          view &&
-          typeof view.matchMedia === "function" &&
-          view.matchMedia("(forced-colors: active)").matches
-        ) {
-          return {
-            status: "skipped",
-            reason:
-              "Skipped under forced-colors: active (system High Contrast overrides author colors; covered by forced-colors-state).",
-          };
-        }
-        return null;
-      },
-      run: (doc) => checkColorContrast(doc),
-    });
-  }
-  return checks;
+  return [];
 }
 
 /** Check 1: Document + container-level horizontal overflow attribution. */
@@ -706,6 +729,9 @@ export function runEngineAudit(
   const stickyViewport = globalThis.__AXM_FEATURE_AXM_DEVTOOLS_STICKY_VIEWPORT
     ? checkStickyViewport(doc)
     : [];
+  const opticalGrouping = globalThis.__AXM_FEATURE_AXM_DEVTOOLS_OPTICAL_GROUPING
+    ? checkOpticalGrouping(doc)
+    : [];
 
   const findings: DevtoolsFinding[] = [
     ...overflow.findings,
@@ -713,6 +739,7 @@ export function runEngineAudit(
     ...layout.findings,
     ...siblingCoherence,
     ...stickyViewport,
+    ...opticalGrouping,
   ];
   const checkStatuses: CheckStatus[] = [
     { check: "overflow-document", status: "complete" },
@@ -725,15 +752,33 @@ export function runEngineAudit(
     ...(globalThis.__AXM_FEATURE_AXM_DEVTOOLS_STICKY_VIEWPORT
       ? [{ check: "sticky-viewport", status: "complete" as const }]
       : []),
+    ...(globalThis.__AXM_FEATURE_AXM_DEVTOOLS_OPTICAL_GROUPING
+      ? [{ check: "optical-grouping", status: "complete" as const }]
+      : []),
   ];
+  const activeFeatureAliases = new Set<string>(
+    checkStatuses.map((s) => s.check),
+  );
+  if (globalThis.__AXM_FEATURE_AXM_DEVTOOLS_SIBLING_COHERENCE) {
+    activeFeatureAliases.add("AXM_DEVTOOLS_SIBLING_COHERENCE");
+  }
+  if (globalThis.__AXM_FEATURE_AXM_DEVTOOLS_STICKY_VIEWPORT) {
+    activeFeatureAliases.add("AXM_DEVTOOLS_STICKY_VIEWPORT");
+  }
+  if (globalThis.__AXM_FEATURE_AXM_DEVTOOLS_OPTICAL_GROUPING) {
+    activeFeatureAliases.add("AXM_DEVTOOLS_OPTICAL_GROUPING");
+  }
+
+  const isForcedColors = Boolean(
+    doc.defaultView &&
+    typeof doc.defaultView.matchMedia === "function" &&
+    doc.defaultView.matchMedia("(forced-colors: active)").matches,
+  );
 
   if (globalThis.__AXM_FEATURE_AXM_DEVTOOLS_FORCED_COLORS_STATE) {
-    const view = doc.defaultView;
-    if (
-      !view ||
-      typeof view.matchMedia !== "function" ||
-      !view.matchMedia("(forced-colors: active)").matches
-    ) {
+    activeFeatureAliases.add("forced-colors-state");
+    activeFeatureAliases.add("AXM_DEVTOOLS_FORCED_COLORS_STATE");
+    if (!isForcedColors) {
       checkStatuses.push({
         check: "forced-colors-state",
         status: "skipped",
@@ -744,6 +789,25 @@ export function runEngineAudit(
       findings.push(...checkForcedColorsState(doc));
       checkStatuses.push({
         check: "forced-colors-state",
+        status: "complete",
+      });
+    }
+  }
+
+  if (globalThis.__AXM_FEATURE_AXM_DEVTOOLS_COLOR_CONTRAST) {
+    activeFeatureAliases.add("color-contrast");
+    activeFeatureAliases.add("AXM_DEVTOOLS_COLOR_CONTRAST");
+    if (isForcedColors) {
+      checkStatuses.push({
+        check: "color-contrast",
+        status: "skipped",
+        reason:
+          "Skipped under forced-colors: active (system High Contrast overrides author colors; covered by forced-colors-state).",
+      });
+    } else {
+      findings.push(...checkColorContrast(doc));
+      checkStatuses.push({
+        check: "color-contrast",
         status: "complete",
       });
     }
@@ -780,17 +844,20 @@ export function runEngineAudit(
   if (expRequested) {
     if (available.length === 0) {
       const requestedList = Array.isArray(expRequested)
-        ? expRequested
+        ? expRequested.filter((name) => !activeFeatureAliases.has(name))
         : (["experimental"] as const);
       for (const name of requestedList) {
         checkStatuses.push({
           check: name,
           status: "unsupported",
-          reason: `Experimental checks are physically absent from ${channel} builds; install @design-axioms/devtools@nightly to run them.`,
+          reason:
+            channel === "nightly"
+              ? `No nightly-only experimental checks are currently registered for "${name}".`
+              : `Experimental checks are physically absent from ${channel} builds; install @design-axioms/devtools@nightly to run them.`,
         });
       }
     } else {
-      const matchedNames = new Set<string>();
+      const matchedNames = new Set<string>(activeFeatureAliases);
       for (const check of available) {
         if (!matchesRequestedExperimental(check, expRequested)) {
           checkStatuses.push({
