@@ -29,7 +29,7 @@
   ],
   "publishConfig": {
     "access": "public",
-    "tag": "alpha"
+    "tag": "beta"
   },
   "release-plan": {
     "semverIncrementAs": {
@@ -37,8 +37,8 @@
       "minor": "prerelease",
       "patch": "prerelease"
     },
-    "semverIncrementTag": "alpha",
-    "publishTag": "alpha"
+    "semverIncrementTag": "beta",
+    "publishTag": "beta"
   },
   "scripts": {
     "build": "node -e \"import('node:fs').then((fs) => fs.rmSync('dist', { recursive: true, force: true }))\" && tsc -p tsconfig.json && esbuild index.ts --bundle --format=esm --platform=node --target=es2024 --outfile=dist/index.js"

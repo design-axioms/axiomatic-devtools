@@ -187,7 +187,7 @@ export function buildChannel(): BuildChannel {
     case "stable":
       return globalThis.__AXM_CHANNEL__;
     default:
-      return "alpha";
+      return "beta";
   }
 }
 

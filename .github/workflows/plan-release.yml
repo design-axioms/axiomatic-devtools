@@ -79,12 +79,13 @@ jobs:
           }
 
           const summary = releases.map(([name, entry]) => `${name}@${entry.newVersion}`).join(", ");
+          const tagLabel = releases[0]?.[1]?.tagName ?? "beta";
           const out = process.env.GITHUB_OUTPUT;
           if (out) {
             const body = [
-              `Merging this pull request releases ${releases.map(([name, entry]) => `\`${name}\` ${entry.newVersion}`).join(" and ")} under the npm dist-tag \`alpha\`.`,
+              `Merging this pull request releases ${releases.map(([name, entry]) => `\`${name}\` ${entry.newVersion}`).join(" and ")} under the npm dist-tag \`${tagLabel}\`.`,
               "",
-              "The Publish workflow will run CI on the merged commit, build the stable channel (verifying `dist/experimental/` is absent), and publish via npm OIDC Trusted Publishing.",
+              "The Publish workflow will run CI on the merged commit, build the beta channel (verifying `dist/experimental/` is absent), and publish via npm OIDC Trusted Publishing.",
               "",
               "---",
               "",

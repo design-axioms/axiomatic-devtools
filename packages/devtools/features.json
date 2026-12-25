@@ -4,7 +4,7 @@
   "package": "@design-axioms/devtools",
   "features": {
     "AXM_DEVTOOLS_STICKY_VIEWPORT": {
-      "channel": "alpha",
+      "channel": "beta",
       "title": "Sticky header viewport-share & scroll-padding audit",
       "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/21",
       "activation": "default",
@@ -12,7 +12,7 @@
       "introduced": "0.1.0-alpha.10"
     },
     "AXM_DEVTOOLS_SIBLING_COHERENCE": {
-      "channel": "alpha",
+      "channel": "beta",
       "title": "Sibling Switcher and row-wrap coherence audit",
       "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/24",
       "activation": "default",
@@ -20,7 +20,7 @@
       "introduced": "0.1.0-alpha.7"
     },
     "AXM_DEVTOOLS_OPTICAL_GROUPING": {
-      "channel": "alpha",
+      "channel": "beta",
       "title": "Optical ink-to-ink grouping collapse audit (hit-box air vs CSS gap)",
       "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/22",
       "activation": "default",
@@ -28,7 +28,7 @@
       "introduced": "0.1.0-alpha.13"
     },
     "AXM_DEVTOOLS_FORCED_COLORS_STATE": {
-      "channel": "alpha",
+      "channel": "beta",
       "title": "Forced-Colors active-state and control-boundary audit",
       "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/23",
       "activation": "default",
@@ -36,7 +36,7 @@
       "introduced": "0.1.0-alpha.9"
     },
     "AXM_DEVTOOLS_COLOR_CONTRAST": {
-      "channel": "alpha",
+      "channel": "beta",
       "title": "APCA text contrast, dark-mode polarity, and opacity-dimming audit",
       "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/36",
       "activation": "default",

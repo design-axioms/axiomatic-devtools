@@ -143,9 +143,9 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         return statSync(full).isDirectory() ? collectFiles(full) : [full];
       });
 
-    const channel = process.env.AXM_CHANNEL ?? "alpha";
-    const hasAlpha = channel === "nightly" || channel === "alpha";
-    if (!hasAlpha) {
+    const channel = process.env.AXM_CHANNEL ?? "beta";
+    const hasBeta = channel !== "stable";
+    if (!hasBeta) {
       const forbiddenRuleTokens = [
         "optical-grouping.collapse",
         "color-contrast.apca-text",
@@ -171,7 +171,7 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
           assert.equal(
             text.includes(token),
             false,
-            `${channel} build artifact ${file} must not leak alpha rule token "${token}"`,
+            `${channel} build artifact ${file} must not leak beta rule token "${token}"`,
           );
         }
         if (file.endsWith(".js")) {
@@ -179,7 +179,7 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
             assert.equal(
               text.includes(token),
               false,
-              `${channel} JS bundle ${file} must not leak alpha flag token "${token}"`,
+              `${channel} JS bundle ${file} must not leak beta flag token "${token}"`,
             );
           }
         }
@@ -224,7 +224,7 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
           </body>
         </html>`);
 
-      // Calling auditPage runs graduated alpha checks by default on alpha/nightly and strips them on beta/stable.
+      // Calling auditPage runs graduated beta checks by default on beta/alpha/nightly and strips them on stable.
       const report = await auditPage(
         page,
         { name: "mobile-390", width: 390, height: 500, fontScale: 1 },
@@ -236,28 +236,28 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         report.findings.some(
           (f) => f.rule === "sibling-coherence.mixed-switcher" && !f.feature,
         ),
-        hasAlpha,
-        hasAlpha
-          ? "alpha-channel sibling-coherence must run by default on alpha/nightly builds without a nightly feature badge"
-          : "alpha-channel sibling-coherence must be stripped from beta/stable builds",
+        hasBeta,
+        hasBeta
+          ? "beta-channel sibling-coherence must run by default on beta/alpha/nightly builds without a nightly feature badge"
+          : "beta-channel sibling-coherence must be stripped from stable builds",
       );
       assert.equal(
         report.findings.some(
           (f) => f.rule === "sticky-viewport.share" && !f.feature,
         ),
-        hasAlpha,
-        hasAlpha
-          ? "alpha-channel sticky-viewport.share must run by default on alpha/nightly builds without a nightly feature badge"
-          : "alpha-channel sticky-viewport.share must be stripped from beta/stable builds",
+        hasBeta,
+        hasBeta
+          ? "beta-channel sticky-viewport.share must run by default on beta/alpha/nightly builds without a nightly feature badge"
+          : "beta-channel sticky-viewport.share must be stripped from stable builds",
       );
       assert.equal(
         report.findings.some(
           (f) => f.rule === "sticky-viewport.scroll-padding" && !f.feature,
         ),
-        hasAlpha,
-        hasAlpha
-          ? "alpha-channel sticky-viewport.scroll-padding must run by default on alpha/nightly builds without a nightly feature badge"
-          : "alpha-channel sticky-viewport.scroll-padding must be stripped from beta/stable builds",
+        hasBeta,
+        hasBeta
+          ? "beta-channel sticky-viewport.scroll-padding must run by default on beta/alpha/nightly builds without a nightly feature badge"
+          : "beta-channel sticky-viewport.scroll-padding must be stripped from stable builds",
       );
       assert.equal(
         report.findings.some(
@@ -266,10 +266,10 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
             f.selector === "div#proj-bench" &&
             !f.feature,
         ),
-        hasAlpha,
-        hasAlpha
-          ? "alpha-channel optical-grouping.collapse must run by default on alpha/nightly builds without a nightly feature badge"
-          : "alpha-channel optical-grouping.collapse must be stripped from beta/stable builds",
+        hasBeta,
+        hasBeta
+          ? "beta-channel optical-grouping.collapse must run by default on beta/alpha/nightly builds without a nightly feature badge"
+          : "beta-channel optical-grouping.collapse must be stripped from stable builds",
       );
       assert.ok(
         report.checkStatuses.some((s) => s.status === "unsupported"),
@@ -280,7 +280,7 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         false,
       );
 
-      // Overlay renders graduated alpha checks immediately and hides the Nightly toggle when no nightly-only checks exist.
+      // Overlay renders graduated beta checks immediately and hides the Nightly toggle when no nightly-only checks exist.
       const overlay = await mountOverlay(page);
       await overlay.getByRole("button", { name: /Axm/ }).click();
       assert.equal(
@@ -289,7 +289,7 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         "overlay must not render Nightly toggle when no nightly-only checks are registered",
       );
       const findingsText = await overlay.getByRole("tabpanel").innerText();
-      if (hasAlpha) {
+      if (hasBeta) {
         assert.match(findingsText, /sticky-viewport/);
         assert.match(findingsText, /optical-grouping/);
       } else {
@@ -302,8 +302,8 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
   });
 
   it("does not false-positive optical-grouping when a 2-edge indent step or rail cue separates children", async () => {
-    const channel = process.env.AXM_CHANNEL ?? "alpha";
-    if (channel !== "alpha" && channel !== "nightly") return;
+    const channel = process.env.AXM_CHANNEL ?? "beta";
+    if (channel === "stable") return;
     const browser = await chromium.launch({ headless: true });
     try {
       const page = await browser.newPage({
@@ -351,9 +351,9 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
     }
   });
 
-  it("scopes sticky-viewport to document scrollbars and ignores inner-pane sticky bars and locked-viewport shells on alpha and nightly (and strips it on beta/stable)", async () => {
-    const channel = process.env.AXM_CHANNEL ?? "alpha";
-    const hasAlpha = channel === "nightly" || channel === "alpha";
+  it("scopes sticky-viewport to document scrollbars and ignores inner-pane sticky bars and locked-viewport shells on beta/alpha/nightly (and strips it on stable)", async () => {
+    const channel = process.env.AXM_CHANNEL ?? "beta";
+    const hasBeta = channel !== "stable";
     const browser = await chromium.launch({ headless: true });
     try {
       const page = await browser.newPage({
@@ -409,13 +409,13 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
             f.selector === "header#doc-bar" &&
             !f.feature,
         ),
-        hasAlpha,
-        hasAlpha
-          ? "scrollable document with sticky header and scroll-padding-top: 0 must flag sticky-viewport.scroll-padding by default on alpha/nightly"
-          : "beta/stable builds must strip alpha-channel sticky-viewport",
+        hasBeta,
+        hasBeta
+          ? "scrollable document with sticky header and scroll-padding-top: 0 must flag sticky-viewport.scroll-padding by default on beta/alpha/nightly"
+          : "stable builds must strip beta-channel sticky-viewport",
       );
 
-      // 3. Non-scrolling page with stale positive scroll-padding-top < sticky height -> still flags on alpha/nightly.
+      // 3. Non-scrolling page with stale positive scroll-padding-top < sticky height -> still flags on beta/alpha/nightly.
       await page.setContent(`<!doctype html>
         <html style="scroll-padding-top: 20px">
           <body style="margin:0">
@@ -438,10 +438,10 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
             f.selector === "header#short-bar" &&
             !f.feature,
         ),
-        hasAlpha,
-        hasAlpha
+        hasBeta,
+        hasBeta
           ? "insufficient positive scroll-padding-top should still be flagged even on short pages"
-          : "beta/stable builds must strip alpha-channel sticky-viewport",
+          : "stable builds must strip beta-channel sticky-viewport",
       );
     } finally {
       await browser.close();
@@ -449,8 +449,8 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
   });
 
   it("handles block-flow wrapped disclosure trees, row border-bottom dividers, tall section bands, and tight glyph ink bounds in optical-grouping", async () => {
-    const channel = process.env.AXM_CHANNEL ?? "alpha";
-    if (channel !== "alpha" && channel !== "nightly") return;
+    const channel = process.env.AXM_CHANNEL ?? "beta";
+    if (channel === "stable") return;
     const browser = await chromium.launch({ headless: true });
     try {
       const page = await browser.newPage({
@@ -588,9 +588,9 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
     }
   });
 
-  it("detects Forced-Colors state and control-boundary loss under forcedColors: true on alpha and nightly (and strips it on beta/stable)", async () => {
-    const channel = process.env.AXM_CHANNEL ?? "alpha";
-    const hasAlpha = channel === "nightly" || channel === "alpha";
+  it("detects Forced-Colors state and control-boundary loss under forcedColors: true on beta/alpha/nightly (and strips it on stable)", async () => {
+    const channel = process.env.AXM_CHANNEL ?? "beta";
+    const hasBeta = channel !== "stable";
     const browser = await chromium.launch({ headless: true });
     try {
       const page = await browser.newPage({
@@ -650,13 +650,13 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         normalReport.checkStatuses.find(
           (s) => s.check === "forced-colors-state",
         )?.status,
-        hasAlpha ? "skipped" : undefined,
-        hasAlpha
+        hasBeta ? "skipped" : undefined,
+        hasBeta
           ? "forced-colors-state must report CheckStatus 'skipped' when (forced-colors: active) is inactive"
-          : "beta/stable builds must strip forced-colors-state from checkStatuses",
+          : "stable builds must strip forced-colors-state from checkStatuses",
       );
 
-      // With forcedColors: true, alpha & nightly catch all 3 boundary/state failures by default
+      // With forcedColors: true, beta/alpha/nightly catch all 3 boundary/state failures by default
       // (without experimental opt-in), ignore descendant swatch cues, and restore forced-colors: none.
       const fcReport = await auditPage(
         page,
@@ -667,11 +667,11 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
           forcedColors: true,
         },
       );
-      if (!hasAlpha) {
+      if (!hasBeta) {
         assert.equal(
           fcReport.findings.some((f) => f.check === "forced-colors-state"),
           false,
-          "beta/stable builds must not run alpha-channel forced-colors-state",
+          "stable builds must not run beta-channel forced-colors-state",
         );
         return;
       }
@@ -779,9 +779,9 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
     }
   });
 
-  it("emulates colorScheme in auditPage and runs alpha AXM_DEVTOOLS_COLOR_CONTRAST across light, dark, and forced-colors (and strips it on beta/stable)", async () => {
-    const channel = process.env.AXM_CHANNEL ?? "alpha";
-    const hasAlpha = channel === "nightly" || channel === "alpha";
+  it("emulates colorScheme in auditPage and runs beta AXM_DEVTOOLS_COLOR_CONTRAST across light, dark, and forced-colors (and strips it on stable)", async () => {
+    const channel = process.env.AXM_CHANNEL ?? "beta";
+    const hasBeta = channel !== "stable";
     const browser = await chromium.launch({ headless: true });
     try {
       const page = await browser.newPage({
@@ -854,12 +854,12 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         "auditPage must restore prefers-color-scheme after colorScheme emulation",
       );
 
-      if (!hasAlpha) {
+      if (!hasBeta) {
         assert.equal(
           darkRep.checkStatuses.find((s) => s.check === "color-contrast")
             ?.status,
           "unsupported",
-          "beta/stable builds must strip color-contrast and report it as unsupported when requested",
+          "stable builds must strip color-contrast and report it as unsupported when requested",
         );
         return;
       }

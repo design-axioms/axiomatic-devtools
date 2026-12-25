@@ -13,7 +13,7 @@ import {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const distDir = join(here, "dist");
-const channelRaw = process.env.AXM_CHANNEL ?? "alpha";
+const channelRaw = process.env.AXM_CHANNEL ?? "beta";
 if (!isBuildChannel(channelRaw)) {
   throw new Error(
     `Invalid AXM_CHANNEL="${channelRaw}" (expected one of ${BUILD_CHANNELS.join(", ")})`,
