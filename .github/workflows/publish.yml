@@ -9,10 +9,10 @@ on:
   workflow_dispatch:
     inputs:
       channel:
-        description: "Build & publish channel (alpha or nightly)"
+        description: "Build & publish channel (beta or nightly)"
         type: choice
         options:
-          - alpha
+          - beta
           - nightly
         default: nightly
       dry_run:
@@ -30,12 +30,12 @@ concurrency:
 
 jobs:
   validate:
-    name: Validate (alpha + stable + nightly)
+    name: Validate (alpha + beta + stable + nightly)
     uses: ./.github/workflows/ci.yml
 
   publish-stable:
     name: Publish planned release (@design-axioms/features & @design-axioms/devtools)
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.channel == 'alpha')
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.channel == 'beta')
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -59,12 +59,12 @@ jobs:
         with:
           node-version: "24"
       - run: pnpm install --frozen-lockfile
-      - name: Build alpha channel (nightly physically absent)
-        run: AXM_CHANNEL=alpha pnpm build
-      - name: Verify alpha artifact boundary
+      - name: Build beta channel (nightly & alpha physically absent)
+        run: AXM_CHANNEL=beta pnpm build
+      - name: Verify beta artifact boundary
         run: |
           if [ -d packages/devtools/dist/experimental ]; then
-            echo "::error::Alpha build must not contain dist/experimental/"
+            echo "::error::Beta build must not contain dist/experimental/"
             exit 1
           fi
       - name: Check npm version (OIDC requires >= 11.5.1)

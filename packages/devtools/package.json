@@ -48,7 +48,7 @@
   ],
   "publishConfig": {
     "access": "public",
-    "tag": "alpha"
+    "tag": "beta"
   },
   "release-plan": {
     "semverIncrementAs": {
@@ -56,15 +56,15 @@
       "minor": "prerelease",
       "patch": "prerelease"
     },
-    "semverIncrementTag": "alpha",
-    "publishTag": "alpha"
+    "semverIncrementTag": "beta",
+    "publishTag": "beta"
   },
   "scripts": {
     "build": "node build.ts",
     "build:nightly": "AXM_CHANNEL=nightly node build.ts"
   },
   "dependencies": {
-    "@design-axioms/interaction": "0.1.0-alpha.10"
+    "@design-axioms/interaction": "0.1.0-beta.0"
   },
   "peerDependencies": {
     "@playwright/test": ">=1.40.0"

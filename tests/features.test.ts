@@ -39,11 +39,11 @@ describe("@design-axioms/features manifest compiler", () => {
     assert.equal(alphaFlags.AXM_DEVTOOLS_FORCED_COLORS_STATE, true);
     assert.equal(alphaFlags.AXM_DEVTOOLS_COLOR_CONTRAST, true);
 
-    assert.equal(betaFlags.AXM_DEVTOOLS_STICKY_VIEWPORT, false);
-    assert.equal(betaFlags.AXM_DEVTOOLS_SIBLING_COHERENCE, false);
-    assert.equal(betaFlags.AXM_DEVTOOLS_OPTICAL_GROUPING, false);
-    assert.equal(betaFlags.AXM_DEVTOOLS_FORCED_COLORS_STATE, false);
-    assert.equal(betaFlags.AXM_DEVTOOLS_COLOR_CONTRAST, false);
+    assert.equal(betaFlags.AXM_DEVTOOLS_STICKY_VIEWPORT, true);
+    assert.equal(betaFlags.AXM_DEVTOOLS_SIBLING_COHERENCE, true);
+    assert.equal(betaFlags.AXM_DEVTOOLS_OPTICAL_GROUPING, true);
+    assert.equal(betaFlags.AXM_DEVTOOLS_FORCED_COLORS_STATE, true);
+    assert.equal(betaFlags.AXM_DEVTOOLS_COLOR_CONTRAST, true);
     assert.equal(stableFlags.AXM_DEVTOOLS_STICKY_VIEWPORT, false);
     assert.equal(stableFlags.AXM_DEVTOOLS_SIBLING_COHERENCE, false);
     assert.equal(stableFlags.AXM_DEVTOOLS_OPTICAL_GROUPING, false);
@@ -60,8 +60,8 @@ describe("@design-axioms/features manifest compiler", () => {
     assert.equal(activeExperimentalEntries(manifest, "beta").length, 0);
     assert.equal(activeExperimentalEntries(manifest, "stable").length, 0);
 
-    const defines = esbuildDefines(manifest, "alpha");
-    assert.equal(defines["globalThis.__AXM_CHANNEL__"], '"alpha"');
+    const defines = esbuildDefines(manifest, "beta");
+    assert.equal(defines["globalThis.__AXM_CHANNEL__"], '"beta"');
     assert.equal(
       defines["globalThis.__AXM_FEATURE_AXM_DEVTOOLS_STICKY_VIEWPORT"],
       "true",
