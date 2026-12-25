@@ -986,10 +986,14 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         "auditUrl must emulate colorScheme before page.goto so boot-time matchMedia scripts observe dark mode",
       );
 
-      // 4. Direct text node inside <body> is also audited.
-      await page.setContent(
-        `<!doctype html><html><body style="color:#eee;background:#fff">Unreadable body text</body></html>`,
-      );
+      // 4. Direct text node inside <body>, -webkit-text-fill-color overrides, and empty input ::placeholder are audited.
+      await page.setContent(`<!doctype html><html><head><style>
+        #bad-ph::placeholder { color: #ffffff; opacity: 1; }
+      </style></head><body style="color:#eee;background:#fff">
+        Unreadable body text
+        <span id="fill-override" style="color:#000;-webkit-text-fill-color:#fff;background:#fff">Fill override</span>
+        <input id="bad-ph" type="text" placeholder="Email" style="background:#fff;color:#111;border:1px solid #999" />
+      </body></html>`);
       const bodyTextRep = await auditPage(
         page,
         { name: "desktop-800", width: 800, height: 600, fontScale: 1 },
@@ -1004,6 +1008,20 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
           (f) => f.rule === "color-contrast.apca-text" && f.selector === "body",
         ),
         "direct text children of <body> must be audited for APCA contrast",
+      );
+      assert.ok(
+        bodyTextRep.findings.some(
+          (f) =>
+            f.rule === "color-contrast.apca-text" &&
+            f.selector === "span#fill-override",
+        ),
+        "-webkit-text-fill-color override must be evaluated instead of raw color",
+      );
+      assert.ok(
+        bodyTextRep.findings.some(
+          (f) => f.check === "color-contrast" && f.selector === "input#bad-ph",
+        ),
+        "visible ::placeholder text in empty inputs must be audited for APCA contrast",
       );
 
       // 5. Under forced-colors: active, color-contrast records CheckStatus "skipped".

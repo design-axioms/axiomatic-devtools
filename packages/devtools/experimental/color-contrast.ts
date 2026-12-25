@@ -149,23 +149,41 @@ const TEXT_INPUT_TYPES = new Set([
   "reset",
 ]);
 
-function directVisibleText(el: Element): string {
+interface ExtractedText {
+  readonly text: string;
+  readonly isPlaceholder: boolean;
+}
+
+function directVisibleText(el: Element): ExtractedText {
   const tag = el.tagName.toLowerCase();
   if (tag === "input") {
     const input = el as HTMLInputElement;
     const type = (input.getAttribute("type") ?? "text").toLowerCase();
-    if (!TEXT_INPUT_TYPES.has(type)) return "";
-    return (input.value ?? "").replace(/\s+/g, " ").trim();
+    if (!TEXT_INPUT_TYPES.has(type)) return { text: "", isPlaceholder: false };
+    const valueText = (input.value ?? "").replace(/\s+/g, " ").trim();
+    if (valueText) return { text: valueText, isPlaceholder: false };
+    if (type !== "button" && type !== "submit" && type !== "reset") {
+      const ph = (input.placeholder ?? "").replace(/\s+/g, " ").trim();
+      if (ph) return { text: ph, isPlaceholder: true };
+    }
+    return { text: "", isPlaceholder: false };
   }
   if (tag === "textarea") {
-    return ((el as HTMLTextAreaElement).value ?? "")
-      .replace(/\s+/g, " ")
-      .trim();
+    const textarea = el as HTMLTextAreaElement;
+    const valueText = (textarea.value ?? "").replace(/\s+/g, " ").trim();
+    if (valueText) return { text: valueText, isPlaceholder: false };
+    const ph = (textarea.placeholder ?? "").replace(/\s+/g, " ").trim();
+    return ph
+      ? { text: ph, isPlaceholder: true }
+      : { text: "", isPlaceholder: false };
   }
   if (tag === "select") {
     const select = el as HTMLSelectElement;
     const opt = select.selectedOptions?.[0];
-    return (opt?.textContent ?? "").replace(/\s+/g, " ").trim();
+    return {
+      text: (opt?.textContent ?? "").replace(/\s+/g, " ").trim(),
+      isPlaceholder: false,
+    };
   }
   let out = "";
   for (const node of Array.from(el.childNodes)) {
@@ -173,7 +191,7 @@ function directVisibleText(el: Element): string {
       out += node.textContent;
     }
   }
-  return out.replace(/\s+/g, " ").trim();
+  return { text: out.replace(/\s+/g, " ").trim(), isPlaceholder: false };
 }
 
 function isVisuallyHiddenSelf(
@@ -282,11 +300,20 @@ function rectCoversPoint(rect: DOMRect, x: number, y: number): boolean {
   );
 }
 
+function readForegroundStyle(
+  style: CSSStyleDeclaration,
+  parseColor: (raw: string) => Rgba,
+): Rgba {
+  const fill = style.getPropertyValue("-webkit-text-fill-color").trim();
+  return parseColor(fill || style.color);
+}
+
 function resolvePaint(
   el: Element,
   view: Window,
   parseColor: (raw: string) => Rgba,
   fallbackCanvas: Rgba,
+  isPlaceholder: boolean,
 ): ResolvedPaint {
   let hasBgImage = false;
   let effectiveOpacity = 1;
@@ -296,7 +323,17 @@ function resolvePaint(
   const sampleY = elRect.top + elRect.height / 2;
 
   const elStyle = view.getComputedStyle(el);
-  const rawFg = parseColor(elStyle.color);
+  let rawFg = readForegroundStyle(elStyle, parseColor);
+  if (isPlaceholder) {
+    const phStyle = view.getComputedStyle(el, "::placeholder");
+    const phColor = readForegroundStyle(phStyle, parseColor);
+    const phOpRaw = Number.parseFloat(phStyle.opacity);
+    const phOpacity = Number.isFinite(phOpRaw)
+      ? Math.max(0, Math.min(1, phOpRaw))
+      : 1;
+    effectiveOpacity *= phOpacity;
+    rawFg = scaleAlpha(phColor[3] > 0 ? phColor : rawFg, phOpacity);
+  }
   const elLocalBg = parseColor(elStyle.backgroundColor);
   if (elStyle.backgroundImage && elStyle.backgroundImage !== "none") {
     hasBgImage = true;
@@ -397,7 +434,7 @@ export function checkColorContrast(
     const tag = el.tagName.toLowerCase();
     if (SKIPPED_TAGS.has(tag)) continue;
 
-    const text = directVisibleText(el);
+    const { text, isPlaceholder } = directVisibleText(el);
     if (!text || isDecorativePunctuation(text)) continue;
 
     if (
@@ -413,7 +450,13 @@ export function checkColorContrast(
       continue;
     }
 
-    const paint = resolvePaint(el, view, parseColor, fallbackCanvas);
+    const paint = resolvePaint(
+      el,
+      view,
+      parseColor,
+      fallbackCanvas,
+      isPlaceholder,
+    );
     if (paint.hasBgImage || paint.effectiveOpacity < 0.05) continue;
 
     const signedLc = computeApcaContrast(
@@ -437,8 +480,9 @@ export function checkColorContrast(
     const bgStr = formatRgb(paint.bg);
     const selector = describeElement(el);
 
-    // Deduplicate identical syntax-token findings scoped to each individual <pre> element.
-    const tokenKey = `${selector}|${fgStr}|${bgStr}`;
+    // Deduplicate identical syntax-token findings scoped to each individual <pre> element
+    // and typography threshold tier so smaller-font errors are never collapsed into warnings.
+    const tokenKey = `${selector}|${fgStr}|${bgStr}|${minErrorLc}|${minWarnLc}|${severity}`;
     if (preEl) {
       const existing = codeBlockSeen.get(preEl)?.get(tokenKey);
       if (existing) {
