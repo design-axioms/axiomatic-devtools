@@ -37,6 +37,17 @@
       "activation": "default",
       "docs": "experiments/forced-colors-state",
       "introduced": "0.1.0-alpha.9"
+    },
+    "AXM_DEVTOOLS_COLOR_CONTRAST": {
+      "channel": "nightly",
+      "title": "APCA text contrast, dark-mode polarity, and opacity-dimming audit",
+      "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/36",
+      "activation": "explicit",
+      "entries": {
+        "js": "./experimental/color-contrast"
+      },
+      "docs": "experiments/color-contrast",
+      "introduced": "0.1.0-nightly"
     }
   }
 }

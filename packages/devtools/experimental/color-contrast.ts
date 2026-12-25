@@ -1,0 +1,396 @@
+/**
+ * Experimental nightly check (`AXM_DEVTOOLS_COLOR_CONTRAST`):
+ * APCA text contrast and dark-mode polarity audit.
+ *
+ * Resolves any CSS color syntax (`oklch()`, `light-dark()`, `color-mix()`,
+ * `color(srgb ...)`, `rgb()`, `hsl()`) via Canvas 2D, composites translucent
+ * backgrounds and `opacity` stacking groups along the ancestor chain, and
+ * evaluates APCA W3 (0.0.98G-4g) `|Lc|` against font-size/weight-aware floors.
+ *
+ * Physically absent from `alpha`, `beta`, and `stable` builds via `@design-axioms/features`.
+ */
+import {
+  attachElementRef,
+  describeElement,
+  isElementVisible,
+  type DevtoolsFinding,
+} from "../types.ts";
+
+export interface ColorContrastEvidence extends Record<string, unknown> {
+  readonly lc: number;
+  readonly signedLc: number;
+  readonly minWarnLc: number;
+  readonly minErrorLc: number;
+  readonly fontSizePx: number;
+  readonly fontWeight: number;
+  readonly foreground: string;
+  readonly background: string;
+  readonly opacityDimmed: boolean;
+  readonly effectiveOpacity: number;
+  readonly inCode: boolean;
+  readonly occurrences?: number;
+}
+
+export type ColorContrastFinding = DevtoolsFinding<ColorContrastEvidence>;
+
+export interface ColorContrastOptions {
+  /** Override the error/warning thresholds for testing. */
+  readonly maxFindings?: number;
+}
+
+type Rgba = readonly [number, number, number, number];
+
+// APCA W3 0.0.98G-4g constants (aligned with `apca-w3` used by `@design-axioms/color`).
+const BLK_THRS = 0.022;
+const BLK_CLMP = 1.414;
+const DELTA_Y_MIN = 0.0005;
+const NORM_BG = 0.56;
+const NORM_TXT = 0.57;
+const REV_BG = 0.65;
+const REV_TXT = 0.62;
+const SCALE_BOW = 1.14;
+const SCALE_WOB = 1.14;
+const LO_BOW_OFFSET = 0.027;
+const LO_WOB_OFFSET = 0.027;
+const LO_CLIP = 0.1;
+
+function srgbToY(r: number, g: number, b: number): number {
+  return (
+    0.2126729 * Math.pow(r / 255, 2.4) +
+    0.7151522 * Math.pow(g / 255, 2.4) +
+    0.072175 * Math.pow(b / 255, 2.4)
+  );
+}
+
+/**
+ * Computes signed APCA W3 (`0.0.98G-4g`) lightness contrast (`Lc`) between an
+ * sRGB foreground and background triplet (`0..255` per channel).
+ * Positive values indicate dark text on a light background (BoW); negative
+ * values indicate light text on a dark background (WoB).
+ */
+export function computeApcaContrast(
+  fg: readonly [number, number, number],
+  bg: readonly [number, number, number],
+): number {
+  let yTxt = srgbToY(fg[0], fg[1], fg[2]);
+  let yBg = srgbToY(bg[0], bg[1], bg[2]);
+  if (yTxt < BLK_THRS) yTxt += Math.pow(BLK_THRS - yTxt, BLK_CLMP);
+  if (yBg < BLK_THRS) yBg += Math.pow(BLK_THRS - yBg, BLK_CLMP);
+  if (Math.abs(yBg - yTxt) < DELTA_Y_MIN) return 0;
+
+  if (yBg > yTxt) {
+    const sapc =
+      (Math.pow(yBg, NORM_BG) - Math.pow(yTxt, NORM_TXT)) * SCALE_BOW;
+    return sapc < LO_CLIP ? 0 : (sapc - LO_BOW_OFFSET) * 100;
+  }
+  const sapc = (Math.pow(yBg, REV_BG) - Math.pow(yTxt, REV_TXT)) * SCALE_WOB;
+  return sapc > -LO_CLIP ? 0 : (sapc + LO_WOB_OFFSET) * 100;
+}
+
+function compositeOver(top: Rgba, bottom: Rgba): Rgba {
+  const a = top[3];
+  if (a >= 0.999) return [top[0], top[1], top[2], 1];
+  if (a <= 0.001) return bottom;
+  const outA = a + bottom[3] * (1 - a);
+  if (outA <= 0.001) return [0, 0, 0, 0];
+  return [
+    (top[0] * a + bottom[0] * bottom[3] * (1 - a)) / outA,
+    (top[1] * a + bottom[1] * bottom[3] * (1 - a)) / outA,
+    (top[2] * a + bottom[2] * bottom[3] * (1 - a)) / outA,
+    outA,
+  ];
+}
+
+function scaleAlpha(c: Rgba, factor: number): Rgba {
+  return [c[0], c[1], c[2], c[3] * factor];
+}
+
+function formatRgb(c: Rgba): string {
+  return `rgb(${Math.round(c[0])}, ${Math.round(c[1])}, ${Math.round(c[2])})`;
+}
+
+function createColorParser(doc: Document): ((raw: string) => Rgba) | null {
+  const canvas = doc.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return null;
+  const cache = new Map<string, Rgba>();
+  return (raw: string): Rgba => {
+    if (!raw || raw === "none" || raw === "transparent") return [0, 0, 0, 0];
+    const cached = cache.get(raw);
+    if (cached) return cached;
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = "rgba(0, 0, 0, 0)";
+    ctx.fillStyle = raw;
+    ctx.fillRect(0, 0, 1, 1);
+    const d = ctx.getImageData(0, 0, 1, 1).data;
+    const rgba: Rgba = [d[0]!, d[1]!, d[2]!, d[3]! / 255];
+    cache.set(raw, rgba);
+    return rgba;
+  };
+}
+
+function directVisibleText(el: Element): string {
+  let out = "";
+  for (const node of Array.from(el.childNodes)) {
+    if (node.nodeType === 3 && node.textContent) {
+      out += node.textContent;
+    }
+  }
+  return out.replace(/\s+/g, " ").trim();
+}
+
+function isVisuallyHidden(el: Element, style: CSSStyleDeclaration): boolean {
+  const rect = el.getBoundingClientRect();
+  if (rect.width < 1 || rect.height < 1) return true;
+  if (style.position === "absolute" && rect.width <= 2 && rect.height <= 2) {
+    return true;
+  }
+  if (
+    style.clip === "rect(0px, 0px, 0px, 0px)" ||
+    style.clipPath === "inset(50%)"
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isDecorativePunctuation(text: string): boolean {
+  return text.length <= 2 && !/[\p{L}\p{N}]/u.test(text);
+}
+
+function thresholdsForTypography(
+  fontSizePx: number,
+  fontWeight: number,
+): { readonly minErrorLc: number; readonly minWarnLc: number } {
+  const isLarge =
+    fontSizePx >= 24 || (fontSizePx >= 18.66 && fontWeight >= 700);
+  if (isLarge) {
+    return { minErrorLc: 35, minWarnLc: 45 };
+  }
+  if (fontSizePx <= 12.5 && fontWeight < 700) {
+    return { minErrorLc: 50, minWarnLc: 65 };
+  }
+  return { minErrorLc: 45, minWarnLc: 60 };
+}
+
+function resolveDefaultCanvas(doc: Document): Rgba {
+  const view = doc.defaultView;
+  const rootStyle = view?.getComputedStyle(doc.documentElement);
+  const scheme = (rootStyle?.colorScheme ?? "").toLowerCase();
+  const prefersDark =
+    typeof view?.matchMedia === "function" &&
+    view.matchMedia("(prefers-color-scheme: dark)").matches;
+  const isDark =
+    scheme === "dark" ||
+    (scheme.includes("dark") && !scheme.includes("light")) ||
+    (prefersDark && scheme.includes("dark"));
+  return isDark ? [18, 18, 18, 1] : [255, 255, 255, 1];
+}
+
+interface ResolvedPaint {
+  readonly fg: Rgba;
+  readonly bg: Rgba;
+  readonly hasBgImage: boolean;
+  readonly effectiveOpacity: number;
+}
+
+function resolvePaint(
+  el: Element,
+  view: Window,
+  parseColor: (raw: string) => Rgba,
+  fallbackCanvas: Rgba,
+): ResolvedPaint {
+  let hasBgImage = false;
+  let effectiveOpacity = 1;
+
+  const elStyle = view.getComputedStyle(el);
+  const rawFg = parseColor(elStyle.color);
+  const elLocalBg = parseColor(elStyle.backgroundColor);
+  if (elStyle.backgroundImage && elStyle.backgroundImage !== "none") {
+    hasBgImage = true;
+  }
+  const elOpRaw = Number.parseFloat(elStyle.opacity);
+  const elOpacity = Number.isFinite(elOpRaw)
+    ? Math.max(0, Math.min(1, elOpRaw))
+    : 1;
+  effectiveOpacity *= elOpacity;
+
+  // Porter-Duff source-over is associative, so walking bottom-up from `el` to
+  // `html` and scaling both buffers' alpha at each `opacity < 1` stacking group
+  // yields exact composited foreground and background colors without double-blending.
+  let bgBuf: Rgba = scaleAlpha(elLocalBg, elOpacity);
+  let fgBuf: Rgba = scaleAlpha(compositeOver(rawFg, elLocalBg), elOpacity);
+
+  let cur = el.parentElement;
+  while (cur) {
+    const st = view.getComputedStyle(cur);
+    const opRaw = Number.parseFloat(st.opacity);
+    const nodeOpacity = Number.isFinite(opRaw)
+      ? Math.max(0, Math.min(1, opRaw))
+      : 1;
+    effectiveOpacity *= nodeOpacity;
+
+    if (
+      bgBuf[3] < 0.999 &&
+      st.backgroundImage &&
+      st.backgroundImage !== "none"
+    ) {
+      hasBgImage = true;
+    }
+
+    const parentBg = parseColor(st.backgroundColor);
+    bgBuf = scaleAlpha(compositeOver(bgBuf, parentBg), nodeOpacity);
+    fgBuf = scaleAlpha(compositeOver(fgBuf, parentBg), nodeOpacity);
+    cur = cur.parentElement;
+  }
+
+  return {
+    fg: compositeOver(fgBuf, fallbackCanvas),
+    bg: compositeOver(bgBuf, fallbackCanvas),
+    hasBgImage,
+    effectiveOpacity,
+  };
+}
+
+const SKIPPED_TAGS = new Set([
+  "script",
+  "style",
+  "noscript",
+  "title",
+  "template",
+  "option",
+]);
+
+/**
+ * Audits visible HTML text elements for APCA W3 (`0.0.98G-4g`) contrast
+ * adequacy, flagging dark-mode polarity collapses and `opacity`-based text
+ * dimming with exact per-element refs.
+ */
+export function checkColorContrast(
+  doc: Document = document,
+  options: ColorContrastOptions = {},
+): ColorContrastFinding[] {
+  const view = doc.defaultView;
+  if (!view || !doc.body) return [];
+  if (
+    typeof view.matchMedia === "function" &&
+    view.matchMedia("(forced-colors: active)").matches
+  ) {
+    return [];
+  }
+
+  const parseColor = createColorParser(doc);
+  if (!parseColor) return [];
+
+  const fallbackCanvas = resolveDefaultCanvas(doc);
+  const findings: ColorContrastFinding[] = [];
+  const codeBlockSeen = new Map<
+    string,
+    { finding: ColorContrastFinding; count: number }
+  >();
+  const maxFindings = options.maxFindings ?? 100;
+
+  for (const el of Array.from(doc.body.querySelectorAll("*"))) {
+    if (findings.length >= maxFindings) break;
+    // Skip SVG subtrees where `fill` rather than `color` governs text paint.
+    if (el.namespaceURI === "http://www.w3.org/2000/svg") continue;
+    const tag = el.tagName.toLowerCase();
+    if (SKIPPED_TAGS.has(tag)) continue;
+
+    const text = directVisibleText(el);
+    if (!text || isDecorativePunctuation(text)) continue;
+
+    if (
+      el.closest(
+        'axm-devtools, [data-axm-mechanical], [aria-hidden="true"], [disabled], [aria-disabled="true"], [inert]',
+      )
+    ) {
+      continue;
+    }
+
+    const style = view.getComputedStyle(el);
+    if (!isElementVisible(el, style) || isVisuallyHidden(el, style)) continue;
+
+    const paint = resolvePaint(el, view, parseColor, fallbackCanvas);
+    if (paint.hasBgImage || paint.effectiveOpacity < 0.05) continue;
+
+    const signedLc = computeApcaContrast(
+      [paint.fg[0], paint.fg[1], paint.fg[2]],
+      [paint.bg[0], paint.bg[1], paint.bg[2]],
+    );
+    const lc = Math.abs(signedLc);
+    const fontSizePx = Number.parseFloat(style.fontSize) || 16;
+    const fontWeight = Number.parseInt(style.fontWeight, 10) || 400;
+    const { minErrorLc, minWarnLc } = thresholdsForTypography(
+      fontSizePx,
+      fontWeight,
+    );
+    if (lc >= minWarnLc) continue;
+
+    const severity: "error" | "warning" = lc < minErrorLc ? "error" : "warning";
+    const opacityDimmed = paint.effectiveOpacity < 0.99;
+    const preEl = el.closest("pre");
+    const inCode = Boolean(preEl || el.closest("code"));
+    const fgStr = formatRgb(paint.fg);
+    const bgStr = formatRgb(paint.bg);
+    const selector = describeElement(el);
+
+    // Deduplicate identical syntax-token findings inside the same <pre> block.
+    if (preEl) {
+      const codeKey = `${describeElement(preEl)}|${selector}|${fgStr}|${bgStr}`;
+      const existing = codeBlockSeen.get(codeKey);
+      if (existing) {
+        existing.count++;
+        if (existing.finding.evidence) {
+          (existing.finding.evidence as { occurrences?: number }).occurrences =
+            existing.count;
+        }
+        continue;
+      }
+    }
+
+    const rule = opacityDimmed
+      ? "color-contrast.opacity-dimmed"
+      : "color-contrast.apca-text";
+    const sample = text.length > 36 ? `${text.slice(0, 35)}…` : text;
+    const guidance = opacityDimmed
+      ? ` Effective opacity is ${paint.effectiveOpacity.toFixed(2)}; replace opacity dimming with a solved text grade (.text-subtle / .text-subtlest) so contrast holds across light and dark polarity.`
+      : "";
+    const finding: ColorContrastFinding = attachElementRef(
+      {
+        schemaVersion: 1,
+        check: "color-contrast",
+        rule,
+        feature: "AXM_DEVTOOLS_COLOR_CONTRAST",
+        severity,
+        confidence: severity === "error" ? "confirmed" : "observed",
+        selector,
+        message: `Text "${sample}" has APCA |Lc| ${lc.toFixed(1)} (${fgStr} on ${bgStr} at ${fontSizePx.toFixed(1)}px/${fontWeight}), below the ${severity === "error" ? minErrorLc : minWarnLc} floor.${guidance}`,
+        evidence: {
+          lc: Number(lc.toFixed(1)),
+          signedLc: Number(signedLc.toFixed(1)),
+          minWarnLc,
+          minErrorLc,
+          fontSizePx: Number(fontSizePx.toFixed(1)),
+          fontWeight,
+          foreground: fgStr,
+          background: bgStr,
+          opacityDimmed,
+          effectiveOpacity: Number(paint.effectiveOpacity.toFixed(3)),
+          inCode,
+        },
+      },
+      el,
+    );
+
+    if (preEl) {
+      const codeKey = `${describeElement(preEl)}|${selector}|${fgStr}|${bgStr}`;
+      codeBlockSeen.set(codeKey, { finding, count: 1 });
+    }
+    findings.push(finding);
+  }
+
+  return findings;
+}

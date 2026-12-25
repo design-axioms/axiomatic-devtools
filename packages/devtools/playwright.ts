@@ -29,6 +29,7 @@ import type {
 } from "./engine.ts";
 
 export type PointerRegime = "fine" | "coarse";
+export type ColorSchemePreference = "light" | "dark";
 
 export interface ViewportSpec {
   readonly name: string;
@@ -39,6 +40,8 @@ export interface ViewportSpec {
   readonly pointer?: PointerRegime;
   /** Emulate `@media (forced-colors: active)` during this viewport pass. */
   readonly forcedColors?: boolean;
+  /** Emulate `@media (prefers-color-scheme: light | dark)` during this viewport pass. */
+  readonly colorScheme?: ColorSchemePreference;
 }
 
 export const DEFAULT_VIEWPORTS: readonly ViewportSpec[] = [
@@ -95,6 +98,8 @@ export interface PageAuditOptions extends EngineAuditOptions {
   readonly fontScale?: number;
   /** Emulate `@media (forced-colors: active)` for this pass and restore `"none"` afterward. */
   readonly forcedColors?: boolean;
+  /** Emulate `@media (prefers-color-scheme: light | dark)` for this pass and restore the page's default afterward. */
+  readonly colorScheme?: ColorSchemePreference;
 }
 
 export interface UrlAuditOptions extends Omit<PageAuditOptions, "fontScale"> {
@@ -293,6 +298,7 @@ export async function auditPage(
   const emulateForcedColors = Boolean(
     options.forcedColors ?? viewport.forcedColors,
   );
+  const emulateColorScheme = options.colorScheme ?? viewport.colorScheme;
   const applyViewport = async (
     width: number,
     height: number,
@@ -309,8 +315,11 @@ export async function auditPage(
   };
 
   try {
-    if (emulateForcedColors) {
-      await page.emulateMedia({ forcedColors: "active" });
+    if (emulateForcedColors || emulateColorScheme) {
+      await page.emulateMedia({
+        ...(emulateForcedColors ? { forcedColors: "active" } : {}),
+        ...(emulateColorScheme ? { colorScheme: emulateColorScheme } : {}),
+      });
     }
     if (viewport.pointer === "coarse") {
       try {
@@ -520,8 +529,13 @@ export async function auditPage(
       checkStatuses,
     };
   } finally {
-    if (emulateForcedColors) {
-      await page.emulateMedia({ forcedColors: "none" }).catch(() => {});
+    if (emulateForcedColors || emulateColorScheme) {
+      await page
+        .emulateMedia({
+          ...(emulateForcedColors ? { forcedColors: "none" } : {}),
+          ...(emulateColorScheme ? { colorScheme: null } : {}),
+        })
+        .catch(() => {});
     }
     if (coarseCdp) {
       try {

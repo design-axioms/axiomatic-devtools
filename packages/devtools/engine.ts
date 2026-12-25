@@ -47,6 +47,7 @@ import {
   type StickyViewportOptions,
 } from "./sticky-viewport.ts";
 import { checkOpticalGrouping } from "./experimental/optical-grouping.ts";
+import { checkColorContrast } from "./experimental/color-contrast.ts";
 
 export type {
   ForcedColorsStateEvidence,
@@ -150,6 +151,28 @@ export function availableExperimentalChecks(): readonly InPageCheck[] {
       id: "optical-grouping",
       feature: "AXM_DEVTOOLS_OPTICAL_GROUPING",
       run: (doc) => checkOpticalGrouping(doc),
+    });
+  }
+  if (globalThis.__AXM_FEATURE_AXM_DEVTOOLS_COLOR_CONTRAST) {
+    checks.push({
+      id: "color-contrast",
+      feature: "AXM_DEVTOOLS_COLOR_CONTRAST",
+      precondition: (doc) => {
+        const view = doc.defaultView;
+        if (
+          view &&
+          typeof view.matchMedia === "function" &&
+          view.matchMedia("(forced-colors: active)").matches
+        ) {
+          return {
+            status: "skipped",
+            reason:
+              "Skipped under forced-colors: active (system High Contrast overrides author colors; covered by forced-colors-state).",
+          };
+        }
+        return null;
+      },
+      run: (doc) => checkColorContrast(doc),
     });
   }
   return checks;

@@ -150,6 +150,8 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
       const forbiddenTokens = [
         "optical-grouping",
         "AXM_DEVTOOLS_OPTICAL_GROUPING",
+        "color-contrast",
+        "AXM_DEVTOOLS_COLOR_CONTRAST",
         ...(hasAlpha
           ? []
           : [
@@ -789,6 +791,157 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
       assert.ok(
         Math.abs(boxTop - btnTop) <= 1,
         `expected highlight box on #tiny-1 (${btnTop}px), got ${boxTop}px`,
+      );
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it("emulates colorScheme in auditPage and runs nightly AXM_DEVTOOLS_COLOR_CONTRAST across light, dark, and forced-colors", async () => {
+    const isNightly = process.env.AXM_CHANNEL === "nightly";
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 800, height: 600 },
+      });
+      await page.setContent(`<!doctype html>
+        <html>
+          <head>
+            <style>
+              :root { color-scheme: light dark; }
+              body {
+                margin: 16px;
+                font: 16px/1.5 system-ui, sans-serif;
+                background: light-dark(#f7f7f7, #161513);
+                color: light-dark(#1a1a1a, #e8e6e1);
+              }
+              .muted-dark-bug { color: light-dark(#555555, #6c665d); font-size: 13px; }
+              .dim-wrap { opacity: 0.55; }
+              .dim-inner { opacity: 0.72; font-size: 12px; }
+              .sep { color: #b8b3ad; }
+              .bg-img { background-image: linear-gradient(90deg, #000, #fff); color: #777; }
+              pre .tok { color: #b392f0; font-size: 13px; }
+            </style>
+          </head>
+          <body>
+            <p id="ok-body">Readable body copy</p>
+            <p id="dark-fail" class="muted-dark-bug">Muted metadata that fails in dark mode</p>
+            <div class="dim-wrap"><span id="dim-num" class="dim-inner">02</span></div>
+            <span id="dot-sep" class="sep">·</span>
+            <span id="aria-hid" class="muted-dark-bug" aria-hidden="true">Hidden</span>
+            <p id="grad" class="bg-img">Over gradient</p>
+            <pre><code><span class="tok">class</span> <span class="tok">export</span></code></pre>
+          </body>
+        </html>`);
+
+      // 1. Light mode: ok-body and dark-fail pass, nested opacity-dimmed #dim-num fails, decorative/aria-hidden/gradient skipped.
+      const lightRep = await auditPage(
+        page,
+        { name: "desktop-800", width: 800, height: 600, fontScale: 1 },
+        {
+          interaction: false,
+          checkLatch: false,
+          colorScheme: "light",
+          experimental: ["color-contrast"],
+        },
+      );
+
+      // 2. Dark mode: colorScheme: "dark" activates light-dark() dark branch and restores default afterward.
+      const darkRep = await auditPage(
+        page,
+        { name: "desktop-800", width: 800, height: 600, fontScale: 1 },
+        {
+          interaction: false,
+          checkLatch: false,
+          colorScheme: "dark",
+          experimental: ["color-contrast"],
+        },
+      );
+      assert.equal(
+        await page.evaluate(
+          () => window.matchMedia("(prefers-color-scheme: dark)").matches,
+        ),
+        false,
+        "auditPage must restore prefers-color-scheme after colorScheme emulation",
+      );
+
+      if (!isNightly) {
+        assert.equal(
+          darkRep.checkStatuses.find((s) => s.check === "color-contrast")
+            ?.status,
+          "unsupported",
+          "non-nightly builds must report color-contrast as unsupported",
+        );
+        return;
+      }
+
+      assert.equal(
+        lightRep.findings.some((f) => f.selector === "p#ok-body"),
+        false,
+      );
+      assert.equal(
+        lightRep.findings.some((f) => f.selector === "p#dark-fail"),
+        false,
+        "p#dark-fail should pass in light mode",
+      );
+      assert.ok(
+        lightRep.findings.some(
+          (f) =>
+            f.rule === "color-contrast.opacity-dimmed" &&
+            f.selector === "span#dim-num" &&
+            f.feature === "AXM_DEVTOOLS_COLOR_CONTRAST",
+        ),
+        "nested opacity-dimmed text must be flagged with color-contrast.opacity-dimmed",
+      );
+      assert.equal(
+        lightRep.findings.some(
+          (f) =>
+            f.selector === "span#dot-sep" ||
+            f.selector === "span#aria-hid" ||
+            f.selector === "p#grad",
+        ),
+        false,
+        "decorative punctuation, aria-hidden, and background-image elements must be skipped",
+      );
+
+      // In dark mode, p#dark-fail drops below APCA error floor and pre .tok deduplicates into 1 finding with occurrences=2.
+      assert.ok(
+        darkRep.findings.some(
+          (f) =>
+            f.rule === "color-contrast.apca-text" &&
+            f.selector === "p#dark-fail" &&
+            f.severity === "error",
+        ),
+        "dark-mode polarity collapse on p#dark-fail must trigger color-contrast.apca-text error",
+      );
+      const tokFindings = darkRep.findings.filter(
+        (f) => f.selector === "span.tok",
+      );
+      assert.equal(
+        tokFindings.length,
+        1,
+        "identical syntax tokens in one <pre> should deduplicate to a single finding",
+      );
+      assert.equal(
+        (tokFindings[0]!.evidence as { occurrences?: number }).occurrences,
+        2,
+      );
+
+      // 3. Under forced-colors: active, color-contrast records CheckStatus "skipped".
+      const fcRep = await auditPage(
+        page,
+        { name: "desktop-800", width: 800, height: 600, fontScale: 1 },
+        {
+          interaction: false,
+          checkLatch: false,
+          forcedColors: true,
+          experimental: ["color-contrast"],
+        },
+      );
+      assert.equal(
+        fcRep.checkStatuses.find((s) => s.check === "color-contrast")?.status,
+        "skipped",
+        "color-contrast must report CheckStatus 'skipped' under forced-colors: active",
       );
     } finally {
       await browser.close();
