@@ -394,15 +394,15 @@ function resolvePaint(
       : 1;
     effectiveOpacity *= phOpacity;
     rawFg = scaleAlpha(phColor, phOpacity);
-    if (rawFg[3] < 0.05) {
-      effectiveOpacity = 0;
-    }
     const phFontSize = Number.parseFloat(phStyle.fontSize);
     if (Number.isFinite(phFontSize) && phFontSize > 0) fontSizePx = phFontSize;
     const phFontWeight = Number.parseInt(phStyle.fontWeight, 10);
     if (Number.isFinite(phFontWeight) && phFontWeight > 0) {
       fontWeight = phFontWeight;
     }
+  }
+  if (rawFg[3] < 0.05) {
+    effectiveOpacity = 0;
   }
   const htmlEl = el.ownerDocument.documentElement;
   const bodyEl = el.ownerDocument.body;
