@@ -199,7 +199,9 @@ function directTextBounds(
   doc: Document,
   isDisplayContents: boolean,
 ): DOMRect | null {
-  if (!isDisplayContents) {
+  const tag = el.tagName.toLowerCase();
+  if (tag === "input" || tag === "textarea" || tag === "select") {
+    if (isDisplayContents) return null;
     const rect = el.getBoundingClientRect();
     return rect.width >= 1 && rect.height >= 1 ? rect : null;
   }
@@ -221,8 +223,12 @@ function directTextBounds(
       if (r.bottom > bottom) bottom = r.bottom;
     }
   }
-  if (!Number.isFinite(left)) return null;
-  return new DOMRect(left, top, right - left, bottom - top);
+  if (Number.isFinite(left)) {
+    return new DOMRect(left, top, right - left, bottom - top);
+  }
+  if (isDisplayContents) return null;
+  const rect = el.getBoundingClientRect();
+  return rect.width >= 1 && rect.height >= 1 ? rect : null;
 }
 
 function isVisuallyHiddenSelf(
@@ -322,10 +328,18 @@ function resolveDefaultCanvas(doc: Document): Rgba {
 interface ResolvedPaint {
   readonly fg: Rgba;
   readonly bg: Rgba;
-  readonly hasBgImage: boolean;
+  readonly unresolvable: boolean;
   readonly effectiveOpacity: number;
   readonly fontSizePx: number;
   readonly fontWeight: number;
+}
+
+function hasUnsupportedPaintEffect(style: CSSStyleDeclaration): boolean {
+  if (style.filter && style.filter !== "none") return true;
+  if (style.mixBlendMode && style.mixBlendMode !== "normal") return true;
+  const backdrop = style.getPropertyValue("backdrop-filter").trim();
+  if (backdrop && backdrop !== "none") return true;
+  return false;
 }
 
 function rectCoversPoint(rect: DOMRect, x: number, y: number): boolean {
@@ -355,13 +369,16 @@ function resolvePaint(
   fallbackCanvas: Rgba,
   isPlaceholder: boolean,
 ): ResolvedPaint {
-  let hasBgImage = false;
+  let unresolvable = false;
   let effectiveOpacity = 1;
 
   const sampleX = textRect.left + textRect.width / 2;
   const sampleY = textRect.top + textRect.height / 2;
 
   const elStyle = view.getComputedStyle(el);
+  if (hasUnsupportedPaintEffect(elStyle)) {
+    unresolvable = true;
+  }
   let rawFg = readForegroundStyle(elStyle, parseColor);
   let fontSizePx = Number.parseFloat(elStyle.fontSize) || 16;
   let fontWeight = Number.parseInt(elStyle.fontWeight, 10) || 400;
@@ -431,7 +448,7 @@ function resolvePaint(
     elStyle.backgroundImage &&
     elStyle.backgroundImage !== "none"
   ) {
-    hasBgImage = true;
+    unresolvable = true;
   }
   const elOpRaw = Number.parseFloat(elStyle.opacity);
   const elOpacity =
@@ -451,6 +468,9 @@ function resolvePaint(
   let cur = el.parentElement;
   while (cur) {
     const st = view.getComputedStyle(cur);
+    if (hasUnsupportedPaintEffect(st)) {
+      unresolvable = true;
+    }
     const opRaw = Number.parseFloat(st.opacity);
     const nodeOpacity =
       st.display === "contents"
@@ -462,8 +482,13 @@ function resolvePaint(
 
     const isCanvasSource =
       cur === htmlEl || (cur === bodyEl && bodyPropagatedToCanvas);
+    const paintsBox =
+      st.display !== "contents" &&
+      st.visibility !== "hidden" &&
+      st.visibility !== "collapse";
     const coversText =
       !isCanvasSource &&
+      paintsBox &&
       (cur === bodyEl ||
         rectCoversPoint(cur.getBoundingClientRect(), sampleX, sampleY));
 
@@ -473,7 +498,7 @@ function resolvePaint(
       st.backgroundImage &&
       st.backgroundImage !== "none"
     ) {
-      hasBgImage = true;
+      unresolvable = true;
     }
 
     const parentBg: Rgba = coversText
@@ -485,13 +510,13 @@ function resolvePaint(
   }
 
   if (bgBuf[3] < 0.999 && canvasHasBgImg) {
-    hasBgImage = true;
+    unresolvable = true;
   }
 
   return {
     fg: compositeOver(fgBuf, canvasBg),
     bg: compositeOver(bgBuf, canvasBg),
-    hasBgImage,
+    unresolvable,
     effectiveOpacity,
     fontSizePx,
     fontWeight,
@@ -578,7 +603,7 @@ export function checkColorContrast(
       fallbackCanvas,
       isPlaceholder,
     );
-    if (paint.hasBgImage || paint.effectiveOpacity < 0.05) continue;
+    if (paint.unresolvable || paint.effectiveOpacity < 0.05) continue;
 
     const signedLc = computeApcaContrast(
       [paint.fg[0], paint.fg[1], paint.fg[2]],
