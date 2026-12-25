@@ -75,7 +75,7 @@ export function checkSiblingCoherence(
               severity: "warning",
               confidence: "observed",
               selector: describeElement(container),
-              message: `Sibling ${role} Switchers diverged inside ${describeElement(container)}: ${rowCount} in row, ${columnCount} in column.`,
+              message: `Sibling ${role} Switchers diverged inside ${describeElement(container)}: ${rowCount} in row, ${columnCount} in column. Align peer row content budgets (flexing/truncating titles or matching data-axm-attachment) so sibling Switchers flip together instead of presenting ragged rows.`,
               evidence: {
                 totalSiblings: peers.length,
                 rowCount,

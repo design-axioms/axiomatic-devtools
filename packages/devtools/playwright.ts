@@ -476,7 +476,7 @@ export async function auditPage(
           severity: "error",
           confidence: "confirmed",
           selector: "body",
-          message: `Path-dependent layout latch detected after sweeping ${viewport.width}px -> ${probeWidth}px -> ${viewport.width}px.`,
+          message: `Path-dependent layout latch detected after sweeping ${viewport.width}px -> ${probeWidth}px -> ${viewport.width}px. Remove width-history-dependent overrides and let @design-axioms/layout measure children purely from the current slot width.`,
           evidence: {
             before: baselineGroups.map((g) => ({
               selector: g.selector,
@@ -664,7 +664,7 @@ export async function auditUrl(
           severity: "error",
           confidence: "confirmed",
           selector: "body",
-          message: `200% root font-size probe scaled body font only ${ratio.toFixed(2)}x (${base.engine.zoomReadiness.bodyFontSizePx}px -> ${zoomed.engine.zoomReadiness.bodyFontSizePx}px).`,
+          message: `200% root font-size probe scaled body font only ${ratio.toFixed(2)}x (${base.engine.zoomReadiness.bodyFontSizePx}px -> ${zoomed.engine.zoomReadiness.bodyFontSizePx}px). Replace fixed px font sizes on html/body/prose with rem so root font scaling propagates.`,
           evidence: {
             baseBodyPx: base.engine.zoomReadiness.bodyFontSizePx,
             zoomedBodyPx: zoomed.engine.zoomReadiness.bodyFontSizePx,

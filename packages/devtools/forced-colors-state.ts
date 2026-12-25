@@ -254,7 +254,7 @@ export function checkForcedColorsState(
             severity: "warning",
             confidence: "observed",
             selector: describeElement(el),
-            message: `Inverted spotlight surface ${describeElement(el)} has no visible border or outline under forced-colors: active and collapses into Canvas.`,
+            message: `Inverted spotlight surface ${describeElement(el)} has no visible border or outline under forced-colors: active and collapses into Canvas. Use @design-axioms/color inverted surface tokens (which emit a CanvasText fallback border) or add .border-interactive / a 1px solid CanvasText border under @media (forced-colors: active).`,
             evidence: {
               kind: "inverted-surface-border",
               borderSignature: visualStateSignature(el),
@@ -301,7 +301,7 @@ export function checkForcedColorsState(
             severity: "warning",
             confidence: "observed",
             selector: describeElement(sw),
-            message: `Custom switch ${describeElement(sw)} has no visible border, outline, or SVG boundary under forced-colors: active.`,
+            message: `Custom switch ${describeElement(sw)} has no visible border, outline, or SVG boundary under forced-colors: active. Prefer a native <input type="checkbox"> or add .border-interactive / a 1px solid CanvasText border so the switch boundary survives High Contrast.`,
             evidence: {
               kind: "switch-boundary",
               borderSignature: visualStateSignature(sw),
@@ -347,7 +347,7 @@ export function checkForcedColorsState(
               severity: "warning",
               confidence: "heuristic",
               selector: describeElement(active),
-              message: `Active control ${describeElement(active)} (${attr}="true") is visually indistinguishable from ${matchingPeers.length} inactive peer(s) under forced-colors: active.`,
+              message: `Active control ${describeElement(active)} (${attr}="true") is visually indistinguishable from ${matchingPeers.length} inactive peer(s) under forced-colors: active. Add a non-background state cue under @media (forced-colors: active) (such as a thicker CanvasText border, outline, or .border-interactive token) instead of relying solely on background fills.`,
               evidence: {
                 kind: "active-state-indistinguishable",
                 borderSignature: activeSig,

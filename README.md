@@ -2,6 +2,14 @@
 
 Cross-pillar audit engine, Playwright runner, live browser overlay, and CLI for Axiomatic (`@design-axioms/color`, `@design-axioms/layout`, `@design-axioms/interaction`).
 
+## Diagnostic principle
+
+Detection is universal across any web page, while diagnosis and remediation are structural:
+
+- **Silent on clean Axiomatic usage:** Applications composed with solved `@design-axioms/color` surfaces/text grades, `@design-axioms/layout` primitives, and native HTML controls should pass with zero findings.
+- **Catch escape hatches, not just symptoms:** When a page already uses Axiomatic tokens or layout primitives, findings call out where author CSS stepped outside the system (such as `opacity` text dimming, hardcoded color/background overrides on a solved surface, or open gap inversions without `data-axm-enclosure`).
+- **Point to structural primitives:** Every finding recommends the Axiomatic or web-native mechanism that eliminates the whole failure class (`Switcher`, `<axiomatic-scroll>` / `Shelf`, `data-axm-enclosure`, `.surface-*` + `.text-*`, `rem` scales, native controls) rather than one-off hex or pixel patches.
+
 ## Default checks (`alpha` release channel)
 
 1. **Overflow attribution (`overflow-document`, `overflow-container`)** — identifies outermost visible elements extending past the viewport and non-scrollable containers whose content spills past `clientWidth`.

@@ -1081,7 +1081,57 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         "propagated body background must not be dimmed by body opacity",
       );
 
-      // 5. Under forced-colors: active, color-contrast records CheckStatus "skipped".
+      // 5. Distinguish escape-hatch overrides inside an @design-axioms/color surface from un-axiomatized regions.
+      await page.setContent(`<!doctype html><html><head><style>
+        .surface-card {
+          --axm-text-strong: #1a1a1a;
+          --axm-text-subtle: #444444;
+          background: #f7f7f7;
+          color: var(--axm-text-strong);
+        }
+      </style></head><body style="background:#f7f7f7;color:#1a1a1a">
+        <div class="surface-card">
+          <p id="axm-escape" style="color:#cccccc">Hardcoded override on solved surface</p>
+        </div>
+        <p id="plain-fail" style="color:#cccccc">Un-axiomatized low contrast</p>
+      </body></html>`);
+      const diagRep = await auditPage(
+        page,
+        { name: "desktop-800", width: 800, height: 600, fontScale: 1 },
+        {
+          interaction: false,
+          checkLatch: false,
+          experimental: ["color-contrast"],
+        },
+      );
+      const escapeFinding = diagRep.findings.find(
+        (f) => f.selector === "p#axm-escape",
+      );
+      assert.equal(escapeFinding?.rule, "color-contrast.escape-hatch");
+      assert.equal(
+        (escapeFinding?.evidence as { diagnosis?: string })?.diagnosis,
+        "color-escape-hatch",
+      );
+      assert.equal(
+        (escapeFinding?.evidence as { solvedColorContext?: boolean })
+          ?.solvedColorContext,
+        true,
+      );
+      const plainFinding = diagRep.findings.find(
+        (f) => f.selector === "p#plain-fail",
+      );
+      assert.equal(plainFinding?.rule, "color-contrast.apca-text");
+      assert.equal(
+        (plainFinding?.evidence as { diagnosis?: string })?.diagnosis,
+        "unaxiomatized-color",
+      );
+      assert.equal(
+        (plainFinding?.evidence as { solvedColorContext?: boolean })
+          ?.solvedColorContext,
+        false,
+      );
+
+      // 6. Under forced-colors: active, color-contrast records CheckStatus "skipped".
       const fcRep = await auditPage(
         page,
         { name: "desktop-800", width: 800, height: 600, fontScale: 1 },
