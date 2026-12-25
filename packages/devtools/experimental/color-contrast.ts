@@ -159,6 +159,15 @@ function directVisibleText(el: Element): ExtractedText {
   if (tag === "input") {
     const input = el as HTMLInputElement;
     const type = (input.getAttribute("type") ?? "text").toLowerCase();
+    if (type === "password") {
+      if (input.value && input.value.length > 0) {
+        return { text: "••••", isPlaceholder: false };
+      }
+      const ph = (input.placeholder ?? "").replace(/\s+/g, " ").trim();
+      return ph
+        ? { text: ph, isPlaceholder: true }
+        : { text: "", isPlaceholder: false };
+    }
     if (!TEXT_INPUT_TYPES.has(type)) return { text: "", isPlaceholder: false };
     const valueText = (input.value ?? "").replace(/\s+/g, " ").trim();
     if (valueText) return { text: valueText, isPlaceholder: false };
@@ -254,6 +263,14 @@ function isVisuallyHiddenSelf(
   return false;
 }
 
+function establishesFixedContainingBlock(style: CSSStyleDeclaration): boolean {
+  return (
+    (Boolean(style.transform) && style.transform !== "none") ||
+    (Boolean(style.filter) && style.filter !== "none") ||
+    (Boolean(style.perspective) && style.perspective !== "none")
+  );
+}
+
 function isVisuallyHidden(
   el: Element,
   rect: DOMRect,
@@ -261,33 +278,54 @@ function isVisuallyHidden(
   view: Window,
 ): boolean {
   if (isVisuallyHiddenSelf(rect, style)) return true;
+  let escapePos: "none" | "absolute" | "fixed" =
+    style.position === "fixed"
+      ? "fixed"
+      : style.position === "absolute"
+        ? "absolute"
+        : "none";
   let cur = el.parentElement;
   while (cur && cur.tagName !== "BODY" && cur.tagName !== "HTML") {
     const st = view.getComputedStyle(cur);
     if (st.display === "none") return true;
-    if (
-      st.clip === "rect(0px, 0px, 0px, 0px)" ||
-      st.clipPath === "inset(50%)"
-    ) {
-      return true;
-    }
-    const clipsX = st.overflowX === "hidden" || st.overflowX === "clip";
-    const clipsY = st.overflowY === "hidden" || st.overflowY === "clip";
-    if (clipsX || clipsY) {
-      const r = cur.getBoundingClientRect();
-      if (r.width <= 2 && r.height <= 2) return true;
+    const isFixedCB = establishesFixedContainingBlock(st);
+    const isAbsCB = isFixedCB || st.position !== "static";
+    const ancestorClipsChild =
+      escapePos === "none" ||
+      (escapePos === "absolute" && isAbsCB) ||
+      (escapePos === "fixed" && isFixedCB);
+
+    if (ancestorClipsChild) {
       if (
-        clipsX &&
-        (rect.right <= r.left + 0.5 || rect.left >= r.right - 0.5)
+        st.clip === "rect(0px, 0px, 0px, 0px)" ||
+        st.clipPath === "inset(50%)"
       ) {
         return true;
       }
-      if (
-        clipsY &&
-        (rect.bottom <= r.top + 0.5 || rect.top >= r.bottom - 0.5)
-      ) {
-        return true;
+      const clipsX = st.overflowX === "hidden" || st.overflowX === "clip";
+      const clipsY = st.overflowY === "hidden" || st.overflowY === "clip";
+      if (clipsX || clipsY) {
+        const r = cur.getBoundingClientRect();
+        if (r.width <= 2 && r.height <= 2) return true;
+        if (
+          clipsX &&
+          (rect.right <= r.left + 0.5 || rect.left >= r.right - 0.5)
+        ) {
+          return true;
+        }
+        if (
+          clipsY &&
+          (rect.bottom <= r.top + 0.5 || rect.top >= r.bottom - 0.5)
+        ) {
+          return true;
+        }
       }
+      escapePos =
+        st.position === "fixed"
+          ? "fixed"
+          : st.position === "absolute"
+            ? "absolute"
+            : "none";
     }
     cur = cur.parentElement;
   }
