@@ -367,13 +367,19 @@ function resolvePaint(
   let fontWeight = Number.parseInt(elStyle.fontWeight, 10) || 400;
   if (isPlaceholder) {
     const phStyle = view.getComputedStyle(el, "::placeholder");
-    const phColor = readForegroundStyle(phStyle, parseColor);
+    const phColorRaw =
+      phStyle.getPropertyValue("-webkit-text-fill-color").trim() ||
+      phStyle.color.trim();
+    const phColor = phColorRaw ? parseColor(phColorRaw) : rawFg;
     const phOpRaw = Number.parseFloat(phStyle.opacity);
     const phOpacity = Number.isFinite(phOpRaw)
       ? Math.max(0, Math.min(1, phOpRaw))
       : 1;
     effectiveOpacity *= phOpacity;
-    rawFg = scaleAlpha(phColor[3] > 0 ? phColor : rawFg, phOpacity);
+    rawFg = scaleAlpha(phColor, phOpacity);
+    if (rawFg[3] < 0.05) {
+      effectiveOpacity = 0;
+    }
     const phFontSize = Number.parseFloat(phStyle.fontSize);
     if (Number.isFinite(phFontSize) && phFontSize > 0) fontSizePx = phFontSize;
     const phFontWeight = Number.parseInt(phStyle.fontWeight, 10);
