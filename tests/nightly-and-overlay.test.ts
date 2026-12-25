@@ -144,33 +144,44 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
       });
 
     const channel = process.env.AXM_CHANNEL ?? "alpha";
-    const isNightly = channel === "nightly";
     const hasAlpha = channel === "nightly" || channel === "alpha";
-    if (!isNightly) {
-      const forbiddenTokens = [
-        "optical-grouping",
+    if (!hasAlpha) {
+      const forbiddenRuleTokens = [
+        "optical-grouping.collapse",
+        "color-contrast.apca-text",
+        "color-contrast.escape-hatch",
+        "color-contrast.opacity-dimmed",
+        "sticky-viewport.share",
+        "sticky-viewport.scroll-padding",
+        "sibling-coherence.mixed-switcher",
+        "forced-colors.inverted-surface-border",
+        "forced-colors.switch-boundary",
+        "forced-colors.active-state-indistinguishable",
+      ];
+      const forbiddenRuntimeFlagTokens = [
         "AXM_DEVTOOLS_OPTICAL_GROUPING",
-        "color-contrast",
         "AXM_DEVTOOLS_COLOR_CONTRAST",
-        ...(hasAlpha
-          ? []
-          : [
-              "sticky-viewport.share",
-              "sticky-viewport.scroll-padding",
-              "sibling-coherence.mixed-switcher",
-              "forced-colors.inverted-surface-border",
-              "forced-colors.switch-boundary",
-              "forced-colors.active-state-indistinguishable",
-            ]),
+        "AXM_DEVTOOLS_STICKY_VIEWPORT",
+        "AXM_DEVTOOLS_SIBLING_COHERENCE",
+        "AXM_DEVTOOLS_FORCED_COLORS_STATE",
       ];
       for (const file of collectFiles(distDir)) {
         const text = readFileSync(file, "utf8");
-        for (const token of forbiddenTokens) {
+        for (const token of forbiddenRuleTokens) {
           assert.equal(
             text.includes(token),
             false,
-            `stable build artifact ${file} must not leak nightly token "${token}"`,
+            `${channel} build artifact ${file} must not leak alpha rule token "${token}"`,
           );
+        }
+        if (file.endsWith(".js")) {
+          for (const token of forbiddenRuntimeFlagTokens) {
+            assert.equal(
+              text.includes(token),
+              false,
+              `${channel} JS bundle ${file} must not leak alpha flag token "${token}"`,
+            );
+          }
         }
       }
     }
@@ -213,112 +224,86 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
           </body>
         </html>`);
 
-      // Calling auditPage with experimental: true behaves honestly on both channels.
+      // Calling auditPage runs graduated alpha checks by default on alpha/nightly and strips them on beta/stable.
       const report = await auditPage(
         page,
         { name: "mobile-390", width: 390, height: 500, fontScale: 1 },
         { interaction: false, checkLatch: false, experimental: true },
       );
 
-      if (!isNightly) {
-        assert.equal(report.engine.channel, channel);
-        assert.equal(
-          report.findings.some(
-            (f) => f.rule === "sibling-coherence.mixed-switcher" && !f.feature,
-          ),
-          hasAlpha,
-          hasAlpha
-            ? "alpha-channel sibling-coherence must run by default on alpha builds without a nightly feature badge"
-            : "alpha-channel sibling-coherence must be stripped from beta/stable builds",
-        );
-        assert.equal(
-          report.findings.some(
-            (f) => f.rule === "sticky-viewport.share" && !f.feature,
-          ),
-          hasAlpha,
-          hasAlpha
-            ? "alpha-channel sticky-viewport.share must run by default on alpha builds without a nightly feature badge"
-            : "alpha-channel sticky-viewport.share must be stripped from beta/stable builds",
-        );
-        assert.equal(
-          report.findings.some(
-            (f) => f.rule === "sticky-viewport.scroll-padding" && !f.feature,
-          ),
-          hasAlpha,
-          hasAlpha
-            ? "alpha-channel sticky-viewport.scroll-padding must run by default on alpha builds without a nightly feature badge"
-            : "alpha-channel sticky-viewport.scroll-padding must be stripped from beta/stable builds",
-        );
-        assert.ok(
-          report.checkStatuses.some((s) => s.status === "unsupported"),
-          "non-nightly build must report CheckStatus 'unsupported' when experimental checks are requested",
-        );
-        assert.equal(
-          report.findings.some((f) => Boolean(f.feature)),
-          false,
-        );
-        const overlay = await mountOverlay(page);
-        await overlay.getByRole("button", { name: /Axm/ }).click();
-        assert.equal(
-          await overlay.getByRole("button", { name: "Nightly" }).count(),
-          0,
-          "non-nightly overlay must not render Nightly toggle",
-        );
-        return;
-      }
-
-      assert.equal(report.engine.channel, "nightly");
-      assert.ok(
-        report.findings.some(
-          (f) => f.rule === "sticky-viewport.share" && !f.feature,
-        ),
-        "graduated sticky-viewport.share should run as a default check on nightly too",
-      );
-      assert.ok(
-        report.findings.some(
-          (f) => f.rule === "sticky-viewport.scroll-padding" && !f.feature,
-        ),
-        "graduated sticky-viewport.scroll-padding should run as a default check on nightly too",
-      );
-      assert.ok(
+      assert.equal(report.engine.channel, channel);
+      assert.equal(
         report.findings.some(
           (f) => f.rule === "sibling-coherence.mixed-switcher" && !f.feature,
         ),
-        "graduated sibling-coherence should run as a stable check on nightly too",
+        hasAlpha,
+        hasAlpha
+          ? "alpha-channel sibling-coherence must run by default on alpha/nightly builds without a nightly feature badge"
+          : "alpha-channel sibling-coherence must be stripped from beta/stable builds",
       );
-      assert.ok(
+      assert.equal(
+        report.findings.some(
+          (f) => f.rule === "sticky-viewport.share" && !f.feature,
+        ),
+        hasAlpha,
+        hasAlpha
+          ? "alpha-channel sticky-viewport.share must run by default on alpha/nightly builds without a nightly feature badge"
+          : "alpha-channel sticky-viewport.share must be stripped from beta/stable builds",
+      );
+      assert.equal(
+        report.findings.some(
+          (f) => f.rule === "sticky-viewport.scroll-padding" && !f.feature,
+        ),
+        hasAlpha,
+        hasAlpha
+          ? "alpha-channel sticky-viewport.scroll-padding must run by default on alpha/nightly builds without a nightly feature badge"
+          : "alpha-channel sticky-viewport.scroll-padding must be stripped from beta/stable builds",
+      );
+      assert.equal(
         report.findings.some(
           (f) =>
             f.rule === "optical-grouping.collapse" &&
-            f.selector === "div#proj-bench",
+            f.selector === "div#proj-bench" &&
+            !f.feature,
         ),
-        "nightly auditPage should detect optical-grouping.collapse on plain flex lists too",
+        hasAlpha,
+        hasAlpha
+          ? "alpha-channel optical-grouping.collapse must run by default on alpha/nightly builds without a nightly feature badge"
+          : "alpha-channel optical-grouping.collapse must be stripped from beta/stable builds",
+      );
+      assert.ok(
+        report.checkStatuses.some((s) => s.status === "unsupported"),
+        "requesting experimental: true with no nightly-only checks registered must report CheckStatus 'unsupported'",
+      );
+      assert.equal(
+        report.findings.some((f) => Boolean(f.feature)),
+        false,
       );
 
-      // Nightly overlay shows graduated alpha checks immediately and reveals nightly checks on click.
+      // Overlay renders graduated alpha checks immediately and hides the Nightly toggle when no nightly-only checks exist.
       const overlay = await mountOverlay(page);
       await overlay.getByRole("button", { name: /Axm/ }).click();
-      const beforeNightlyText = await overlay.getByRole("tabpanel").innerText();
-      assert.match(beforeNightlyText, /sticky-viewport/);
-      assert.doesNotMatch(beforeNightlyText, /optical-grouping\.collapse/);
-      const nightlyToggle = overlay.getByRole("button", {
-        name: "Nightly",
-        exact: true,
-      });
-      assert.equal(await nightlyToggle.count(), 1);
-      assert.equal(await nightlyToggle.getAttribute("aria-pressed"), "false");
-      await nightlyToggle.click();
-      assert.equal(await nightlyToggle.getAttribute("aria-pressed"), "true");
+      assert.equal(
+        await overlay.getByRole("button", { name: "Nightly" }).count(),
+        0,
+        "overlay must not render Nightly toggle when no nightly-only checks are registered",
+      );
       const findingsText = await overlay.getByRole("tabpanel").innerText();
-      assert.match(findingsText, /optical-grouping\.collapse/);
-      assert.match(findingsText, /sticky-viewport/);
+      if (hasAlpha) {
+        assert.match(findingsText, /sticky-viewport/);
+        assert.match(findingsText, /optical-grouping/);
+      } else {
+        assert.doesNotMatch(findingsText, /sticky-viewport/);
+        assert.doesNotMatch(findingsText, /optical-grouping/);
+      }
     } finally {
       await browser.close();
     }
   });
 
   it("does not false-positive optical-grouping when a 2-edge indent step or rail cue separates children", async () => {
-    if (process.env.AXM_CHANNEL !== "nightly") return;
+    const channel = process.env.AXM_CHANNEL ?? "alpha";
+    if (channel !== "alpha" && channel !== "nightly") return;
     const browser = await chromium.launch({ headless: true });
     try {
       const page = await browser.newPage({
@@ -354,7 +339,6 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         {
           interaction: false,
           checkLatch: false,
-          experimental: ["optical-grouping"],
         },
       );
       assert.equal(
@@ -465,7 +449,8 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
   });
 
   it("handles block-flow wrapped disclosure trees, row border-bottom dividers, tall section bands, and tight glyph ink bounds in optical-grouping", async () => {
-    if (process.env.AXM_CHANNEL !== "nightly") return;
+    const channel = process.env.AXM_CHANNEL ?? "alpha";
+    if (channel !== "alpha" && channel !== "nightly") return;
     const browser = await chromium.launch({ headless: true });
     try {
       const page = await browser.newPage({
@@ -519,7 +504,6 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         {
           interaction: false,
           checkLatch: false,
-          experimental: ["optical-grouping"],
         },
       );
       assert.ok(
@@ -541,7 +525,6 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         {
           interaction: false,
           checkLatch: false,
-          experimental: ["optical-grouping"],
         },
       );
       assert.equal(
@@ -592,7 +575,6 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         {
           interaction: false,
           checkLatch: false,
-          experimental: ["optical-grouping"],
         },
       );
       assert.equal(
@@ -797,8 +779,9 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
     }
   });
 
-  it("emulates colorScheme in auditPage and runs nightly AXM_DEVTOOLS_COLOR_CONTRAST across light, dark, and forced-colors", async () => {
-    const isNightly = process.env.AXM_CHANNEL === "nightly";
+  it("emulates colorScheme in auditPage and runs alpha AXM_DEVTOOLS_COLOR_CONTRAST across light, dark, and forced-colors (and strips it on beta/stable)", async () => {
+    const channel = process.env.AXM_CHANNEL ?? "alpha";
+    const hasAlpha = channel === "nightly" || channel === "alpha";
     const browser = await chromium.launch({ headless: true });
     try {
       const page = await browser.newPage({
@@ -847,11 +830,12 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
           interaction: false,
           checkLatch: false,
           colorScheme: "light",
-          experimental: ["color-contrast"],
         },
       );
 
       // 2. Dark mode: colorScheme: "dark" activates light-dark() dark branch and restores default afterward.
+      // Passing legacy experimental: ["color-contrast"] must not emit a duplicate "unsupported" status on alpha/nightly,
+      // and must still report "unsupported" on beta/stable where alpha checks are stripped.
       const darkRep = await auditPage(
         page,
         { name: "desktop-800", width: 800, height: 600, fontScale: 1 },
@@ -870,15 +854,21 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         "auditPage must restore prefers-color-scheme after colorScheme emulation",
       );
 
-      if (!isNightly) {
+      if (!hasAlpha) {
         assert.equal(
           darkRep.checkStatuses.find((s) => s.check === "color-contrast")
             ?.status,
           "unsupported",
-          "non-nightly builds must report color-contrast as unsupported",
+          "beta/stable builds must strip color-contrast and report it as unsupported when requested",
         );
         return;
       }
+
+      assert.deepEqual(
+        darkRep.checkStatuses.filter((s) => s.check === "color-contrast"),
+        [{ check: "color-contrast", status: "complete" }],
+        "graduated color-contrast must report a single 'complete' status even when also named in options.experimental",
+      );
 
       assert.equal(
         lightRep.findings.some((f) => f.selector === "p#ok-body"),
@@ -894,9 +884,9 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
           (f) =>
             f.rule === "color-contrast.opacity-dimmed" &&
             f.selector === "span#dim-num" &&
-            f.feature === "AXM_DEVTOOLS_COLOR_CONTRAST",
+            !f.feature,
         ),
-        "nested opacity-dimmed text must be flagged with color-contrast.opacity-dimmed",
+        "nested opacity-dimmed text must be flagged with color-contrast.opacity-dimmed without a nightly feature badge",
       );
       assert.equal(
         lightRep.findings.some(
@@ -976,7 +966,6 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
           probe: false,
           checkLatch: false,
           colorScheme: "dark",
-          experimental: ["color-contrast"],
         },
       );
       assert.ok(
@@ -1004,7 +993,6 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         {
           interaction: false,
           checkLatch: false,
-          experimental: ["color-contrast"],
         },
       );
       assert.ok(
@@ -1068,7 +1056,6 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         {
           interaction: false,
           checkLatch: false,
-          experimental: ["color-contrast"],
         },
       );
       assert.ok(
@@ -1101,7 +1088,6 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         {
           interaction: false,
           checkLatch: false,
-          experimental: ["color-contrast"],
         },
       );
       const escapeFinding = diagRep.findings.find(
@@ -1139,7 +1125,6 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
           interaction: false,
           checkLatch: false,
           forcedColors: true,
-          experimental: ["color-contrast"],
         },
       );
       assert.equal(

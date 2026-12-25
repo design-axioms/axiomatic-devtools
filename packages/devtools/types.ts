@@ -23,6 +23,8 @@ export type StableCheckId =
   | "sibling-coherence"
   | "forced-colors-state"
   | "sticky-viewport"
+  | "optical-grouping"
+  | "color-contrast"
   | "layout-latch"
   | "resize-observer-loop"
   | "interaction"

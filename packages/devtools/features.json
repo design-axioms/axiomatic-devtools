@@ -20,15 +20,12 @@
       "introduced": "0.1.0-alpha.7"
     },
     "AXM_DEVTOOLS_OPTICAL_GROUPING": {
-      "channel": "nightly",
+      "channel": "alpha",
       "title": "Optical ink-to-ink grouping collapse audit (hit-box air vs CSS gap)",
       "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/22",
-      "activation": "explicit",
-      "entries": {
-        "js": "./experimental/optical-grouping"
-      },
+      "activation": "default",
       "docs": "experiments/optical-grouping",
-      "introduced": "0.1.0-nightly"
+      "introduced": "0.1.0-alpha.13"
     },
     "AXM_DEVTOOLS_FORCED_COLORS_STATE": {
       "channel": "alpha",
@@ -39,15 +36,12 @@
       "introduced": "0.1.0-alpha.9"
     },
     "AXM_DEVTOOLS_COLOR_CONTRAST": {
-      "channel": "nightly",
+      "channel": "alpha",
       "title": "APCA text contrast, dark-mode polarity, and opacity-dimming audit",
       "tracking": "https://github.com/design-axioms/axiomatic-devtools/issues/36",
-      "activation": "explicit",
-      "entries": {
-        "js": "./experimental/color-contrast"
-      },
+      "activation": "default",
       "docs": "experiments/color-contrast",
-      "introduced": "0.1.0-nightly"
+      "introduced": "0.1.0-alpha.13"
     }
   }
 }
