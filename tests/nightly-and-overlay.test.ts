@@ -986,13 +986,16 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         "auditUrl must emulate colorScheme before page.goto so boot-time matchMedia scripts observe dark mode",
       );
 
-      // 4. Direct text node inside <body>, -webkit-text-fill-color overrides, and empty input ::placeholder are audited.
+      // 4. Direct text inside <body>, -webkit-text-fill-color, empty input ::placeholder (with its own font-size),
+      //    display: contents direct text, and symbol-only interactive button labels are all audited.
       await page.setContent(`<!doctype html><html><head><style>
-        #bad-ph::placeholder { color: #ffffff; opacity: 1; }
+        #bad-ph::placeholder { font-size: 12px; color: #b4b4b4; opacity: 1; }
       </style></head><body style="color:#eee;background:#fff">
         Unreadable body text
         <span id="fill-override" style="color:#000;-webkit-text-fill-color:#fff;background:#fff">Fill override</span>
-        <input id="bad-ph" type="text" placeholder="Email" style="background:#fff;color:#111;border:1px solid #999" />
+        <input id="bad-ph" type="text" placeholder="Email" style="font-size:24px;background:#fff;color:#111;border:1px solid #999" />
+        <div id="contents-text" style="display:contents;color:#fff">Unreadable contents text</div>
+        <button id="plus-btn" type="button" style="color:#fff;background:#fff;border:1px solid #999">+</button>
       </body></html>`);
       const bodyTextRep = await auditPage(
         page,
@@ -1019,9 +1022,30 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
       );
       assert.ok(
         bodyTextRep.findings.some(
-          (f) => f.check === "color-contrast" && f.selector === "input#bad-ph",
+          (f) =>
+            f.check === "color-contrast" &&
+            f.selector === "input#bad-ph" &&
+            f.severity === "error",
         ),
-        "visible ::placeholder text in empty inputs must be audited for APCA contrast",
+        "visible ::placeholder text must use ::placeholder typography thresholds (12px error, not 24px warning)",
+      );
+      assert.ok(
+        bodyTextRep.findings.some(
+          (f) =>
+            f.check === "color-contrast" &&
+            f.selector === "div#contents-text" &&
+            f.severity === "error",
+        ),
+        "direct text inside display: contents elements must be audited",
+      );
+      assert.ok(
+        bodyTextRep.findings.some(
+          (f) =>
+            f.check === "color-contrast" &&
+            f.selector === "button#plus-btn" &&
+            f.severity === "error",
+        ),
+        "symbol-only interactive button labels like '+' must not be skipped as decorative punctuation",
       );
 
       // 5. Under forced-colors: active, color-contrast records CheckStatus "skipped".

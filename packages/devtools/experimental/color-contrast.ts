@@ -194,11 +194,41 @@ function directVisibleText(el: Element): ExtractedText {
   return { text: out.replace(/\s+/g, " ").trim(), isPlaceholder: false };
 }
 
-function isVisuallyHiddenSelf(
+function directTextBounds(
   el: Element,
+  doc: Document,
+  isDisplayContents: boolean,
+): DOMRect | null {
+  if (!isDisplayContents) {
+    const rect = el.getBoundingClientRect();
+    return rect.width >= 1 && rect.height >= 1 ? rect : null;
+  }
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  const range = doc.createRange();
+  for (const node of Array.from(el.childNodes)) {
+    if (node.nodeType !== 3 || !node.textContent || !node.textContent.trim()) {
+      continue;
+    }
+    range.selectNodeContents(node);
+    const r = range.getBoundingClientRect();
+    if (r.width >= 1 && r.height >= 1) {
+      if (r.left < left) left = r.left;
+      if (r.top < top) top = r.top;
+      if (r.right > right) right = r.right;
+      if (r.bottom > bottom) bottom = r.bottom;
+    }
+  }
+  if (!Number.isFinite(left)) return null;
+  return new DOMRect(left, top, right - left, bottom - top);
+}
+
+function isVisuallyHiddenSelf(
+  rect: DOMRect,
   style: CSSStyleDeclaration,
 ): boolean {
-  const rect = el.getBoundingClientRect();
   if (rect.width < 1 || rect.height < 1) return true;
   if (
     (style.position === "absolute" ||
@@ -220,13 +250,15 @@ function isVisuallyHiddenSelf(
 
 function isVisuallyHidden(
   el: Element,
+  rect: DOMRect,
   style: CSSStyleDeclaration,
   view: Window,
 ): boolean {
-  if (isVisuallyHiddenSelf(el, style)) return true;
+  if (isVisuallyHiddenSelf(rect, style)) return true;
   let cur = el.parentElement;
   while (cur && cur.tagName !== "BODY" && cur.tagName !== "HTML") {
     const st = view.getComputedStyle(cur);
+    if (st.display === "none" || st.visibility === "hidden") return true;
     if (
       st.clip === "rect(0px, 0px, 0px, 0px)" ||
       st.clipPath === "inset(50%)"
@@ -249,8 +281,13 @@ function isVisuallyHidden(
   return false;
 }
 
-function isDecorativePunctuation(text: string): boolean {
-  return text.length <= 2 && !/[\p{L}\p{N}]/u.test(text);
+const INTERACTIVE_LABEL_SELECTOR =
+  'button, a[href], input, select, textarea, summary, [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"]';
+
+function isDecorativePunctuation(text: string, el: Element): boolean {
+  if (text.length > 2 || /[\p{L}\p{N}]/u.test(text)) return false;
+  if (el.closest(INTERACTIVE_LABEL_SELECTOR)) return false;
+  return true;
 }
 
 function thresholdsForTypography(
@@ -287,6 +324,8 @@ interface ResolvedPaint {
   readonly bg: Rgba;
   readonly hasBgImage: boolean;
   readonly effectiveOpacity: number;
+  readonly fontSizePx: number;
+  readonly fontWeight: number;
 }
 
 function rectCoversPoint(rect: DOMRect, x: number, y: number): boolean {
@@ -310,6 +349,7 @@ function readForegroundStyle(
 
 function resolvePaint(
   el: Element,
+  textRect: DOMRect,
   view: Window,
   parseColor: (raw: string) => Rgba,
   fallbackCanvas: Rgba,
@@ -318,12 +358,13 @@ function resolvePaint(
   let hasBgImage = false;
   let effectiveOpacity = 1;
 
-  const elRect = el.getBoundingClientRect();
-  const sampleX = elRect.left + elRect.width / 2;
-  const sampleY = elRect.top + elRect.height / 2;
+  const sampleX = textRect.left + textRect.width / 2;
+  const sampleY = textRect.top + textRect.height / 2;
 
   const elStyle = view.getComputedStyle(el);
   let rawFg = readForegroundStyle(elStyle, parseColor);
+  let fontSizePx = Number.parseFloat(elStyle.fontSize) || 16;
+  let fontWeight = Number.parseInt(elStyle.fontWeight, 10) || 400;
   if (isPlaceholder) {
     const phStyle = view.getComputedStyle(el, "::placeholder");
     const phColor = readForegroundStyle(phStyle, parseColor);
@@ -333,9 +374,22 @@ function resolvePaint(
       : 1;
     effectiveOpacity *= phOpacity;
     rawFg = scaleAlpha(phColor[3] > 0 ? phColor : rawFg, phOpacity);
+    const phFontSize = Number.parseFloat(phStyle.fontSize);
+    if (Number.isFinite(phFontSize) && phFontSize > 0) fontSizePx = phFontSize;
+    const phFontWeight = Number.parseInt(phStyle.fontWeight, 10);
+    if (Number.isFinite(phFontWeight) && phFontWeight > 0) {
+      fontWeight = phFontWeight;
+    }
   }
-  const elLocalBg = parseColor(elStyle.backgroundColor);
-  if (elStyle.backgroundImage && elStyle.backgroundImage !== "none") {
+  const elLocalBg: Rgba =
+    elStyle.display === "contents"
+      ? [0, 0, 0, 0]
+      : parseColor(elStyle.backgroundColor);
+  if (
+    elStyle.display !== "contents" &&
+    elStyle.backgroundImage &&
+    elStyle.backgroundImage !== "none"
+  ) {
     hasBgImage = true;
   }
   const elOpRaw = Number.parseFloat(elStyle.opacity);
@@ -386,6 +440,8 @@ function resolvePaint(
     bg: compositeOver(bgBuf, fallbackCanvas),
     hasBgImage,
     effectiveOpacity,
+    fontSizePx,
+    fontWeight,
   };
 }
 
@@ -435,7 +491,7 @@ export function checkColorContrast(
     if (SKIPPED_TAGS.has(tag)) continue;
 
     const { text, isPlaceholder } = directVisibleText(el);
-    if (!text || isDecorativePunctuation(text)) continue;
+    if (!text || isDecorativePunctuation(text, el)) continue;
 
     if (
       el.closest(
@@ -446,12 +502,25 @@ export function checkColorContrast(
     }
 
     const style = view.getComputedStyle(el);
-    if (!isElementVisible(el, style) || isVisuallyHidden(el, style, view)) {
+    const isDisplayContents = style.display === "contents";
+    if (isDisplayContents) {
+      if (style.visibility === "hidden" || style.visibility === "collapse") {
+        continue;
+      }
+      const closedDetails = el.closest("details:not([open])");
+      if (closedDetails && !el.closest("summary")) continue;
+    } else if (!isElementVisible(el, style)) {
+      continue;
+    }
+
+    const textRect = directTextBounds(el, doc, isDisplayContents);
+    if (!textRect || isVisuallyHidden(el, textRect, style, view)) {
       continue;
     }
 
     const paint = resolvePaint(
       el,
+      textRect,
       view,
       parseColor,
       fallbackCanvas,
@@ -464,8 +533,7 @@ export function checkColorContrast(
       [paint.bg[0], paint.bg[1], paint.bg[2]],
     );
     const lc = Math.abs(signedLc);
-    const fontSizePx = Number.parseFloat(style.fontSize) || 16;
-    const fontWeight = Number.parseInt(style.fontWeight, 10) || 400;
+    const { fontSizePx, fontWeight } = paint;
     const { minErrorLc, minWarnLc } = thresholdsForTypography(
       fontSizePx,
       fontWeight,
