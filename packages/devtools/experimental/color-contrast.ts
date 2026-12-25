@@ -176,10 +176,19 @@ function directVisibleText(el: Element): string {
   return out.replace(/\s+/g, " ").trim();
 }
 
-function isVisuallyHidden(el: Element, style: CSSStyleDeclaration): boolean {
+function isVisuallyHiddenSelf(
+  el: Element,
+  style: CSSStyleDeclaration,
+): boolean {
   const rect = el.getBoundingClientRect();
   if (rect.width < 1 || rect.height < 1) return true;
-  if (style.position === "absolute" && rect.width <= 2 && rect.height <= 2) {
+  if (
+    (style.position === "absolute" ||
+      style.overflow === "hidden" ||
+      style.overflow === "clip") &&
+    rect.width <= 2 &&
+    rect.height <= 2
+  ) {
     return true;
   }
   if (
@@ -187,6 +196,37 @@ function isVisuallyHidden(el: Element, style: CSSStyleDeclaration): boolean {
     style.clipPath === "inset(50%)"
   ) {
     return true;
+  }
+  return false;
+}
+
+function isVisuallyHidden(
+  el: Element,
+  style: CSSStyleDeclaration,
+  view: Window,
+): boolean {
+  if (isVisuallyHiddenSelf(el, style)) return true;
+  let cur = el.parentElement;
+  while (cur && cur.tagName !== "BODY" && cur.tagName !== "HTML") {
+    const st = view.getComputedStyle(cur);
+    if (
+      st.clip === "rect(0px, 0px, 0px, 0px)" ||
+      st.clipPath === "inset(50%)"
+    ) {
+      return true;
+    }
+    const clips =
+      st.overflow === "hidden" ||
+      st.overflow === "clip" ||
+      st.overflowX === "hidden" ||
+      st.overflowX === "clip" ||
+      st.overflowY === "hidden" ||
+      st.overflowY === "clip";
+    if (clips) {
+      const r = cur.getBoundingClientRect();
+      if (r.width <= 2 && r.height <= 2) return true;
+    }
+    cur = cur.parentElement;
   }
   return false;
 }
@@ -231,6 +271,17 @@ interface ResolvedPaint {
   readonly effectiveOpacity: number;
 }
 
+function rectCoversPoint(rect: DOMRect, x: number, y: number): boolean {
+  return (
+    rect.width > 0 &&
+    rect.height > 0 &&
+    x >= rect.left &&
+    x <= rect.right &&
+    y >= rect.top &&
+    y <= rect.bottom
+  );
+}
+
 function resolvePaint(
   el: Element,
   view: Window,
@@ -239,6 +290,10 @@ function resolvePaint(
 ): ResolvedPaint {
   let hasBgImage = false;
   let effectiveOpacity = 1;
+
+  const elRect = el.getBoundingClientRect();
+  const sampleX = elRect.left + elRect.width / 2;
+  const sampleY = elRect.top + elRect.height / 2;
 
   const elStyle = view.getComputedStyle(el);
   const rawFg = parseColor(elStyle.color);
@@ -267,7 +322,13 @@ function resolvePaint(
       : 1;
     effectiveOpacity *= nodeOpacity;
 
+    const isCanvasElement = cur.tagName === "BODY" || cur.tagName === "HTML";
+    const coversText =
+      isCanvasElement ||
+      rectCoversPoint(cur.getBoundingClientRect(), sampleX, sampleY);
+
     if (
+      coversText &&
       bgBuf[3] < 0.999 &&
       st.backgroundImage &&
       st.backgroundImage !== "none"
@@ -275,7 +336,9 @@ function resolvePaint(
       hasBgImage = true;
     }
 
-    const parentBg = parseColor(st.backgroundColor);
+    const parentBg: Rgba = coversText
+      ? parseColor(st.backgroundColor)
+      : [0, 0, 0, 0];
     bgBuf = scaleAlpha(compositeOver(bgBuf, parentBg), nodeOpacity);
     fgBuf = scaleAlpha(compositeOver(fgBuf, parentBg), nodeOpacity);
     cur = cur.parentElement;
@@ -327,7 +390,7 @@ export function checkColorContrast(
   >();
   const maxFindings = options.maxFindings ?? 100;
 
-  for (const el of Array.from(doc.body.querySelectorAll("*"))) {
+  for (const el of [doc.body, ...Array.from(doc.body.querySelectorAll("*"))]) {
     if (findings.length >= maxFindings) break;
     // Skip SVG subtrees where `fill` rather than `color` governs text paint.
     if (el.namespaceURI === "http://www.w3.org/2000/svg") continue;
@@ -346,7 +409,9 @@ export function checkColorContrast(
     }
 
     const style = view.getComputedStyle(el);
-    if (!isElementVisible(el, style) || isVisuallyHidden(el, style)) continue;
+    if (!isElementVisible(el, style) || isVisuallyHidden(el, style, view)) {
+      continue;
+    }
 
     const paint = resolvePaint(el, view, parseColor, fallbackCanvas);
     if (paint.hasBgImage || paint.effectiveOpacity < 0.05) continue;

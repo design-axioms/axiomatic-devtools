@@ -820,6 +820,7 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
               .dim-inner { opacity: 0.72; font-size: 12px; }
               .sep { color: #b8b3ad; }
               .bg-img { background-image: linear-gradient(90deg, #000, #fff); color: #777; }
+              .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
               pre .tok { color: #b392f0; font-size: 13px; }
             </style>
           </head>
@@ -829,6 +830,8 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
             <div class="dim-wrap"><span id="dim-num" class="dim-inner">02</span></div>
             <span id="dot-sep" class="sep">·</span>
             <span id="aria-hid" class="muted-dark-bug" aria-hidden="true">Hidden</span>
+            <span class="sr-only"><span id="sr-nested" style="color:#eee;background:#fff">Screen reader only</span></span>
+            <div style="background:#000;height:0"><span id="out-of-box" style="position:fixed;top:10px;left:10px;color:#fff">White on light canvas</span></div>
             <p id="grad" class="bg-img">Over gradient</p>
             <input id="low-input" type="text" value="Low contrast input" style="background:#f7f7f7;color:#d0d0d0;border:1px solid #999" />
             <pre><code><span class="tok">class</span> <span class="tok">export</span></code></pre>
@@ -900,10 +903,20 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
           (f) =>
             f.selector === "span#dot-sep" ||
             f.selector === "span#aria-hid" ||
+            f.selector === "span#sr-nested" ||
             f.selector === "p#grad",
         ),
         false,
-        "decorative punctuation, aria-hidden, and background-image elements must be skipped",
+        "decorative punctuation, aria-hidden, sr-only descendants, and background-image elements must be skipped",
+      );
+      assert.ok(
+        lightRep.findings.some(
+          (f) =>
+            f.rule === "color-contrast.apca-text" &&
+            f.selector === "span#out-of-box" &&
+            f.severity === "error",
+        ),
+        "fixed-position text outside a 0-height dark ancestor must composite against the painted canvas, not the ancestor",
       );
 
       // In dark mode, p#dark-fail and input#low-input drop below APCA error floor,
@@ -973,7 +986,27 @@ describe("nightly experimental checks & <axm-devtools> overlay", () => {
         "auditUrl must emulate colorScheme before page.goto so boot-time matchMedia scripts observe dark mode",
       );
 
-      // 4. Under forced-colors: active, color-contrast records CheckStatus "skipped".
+      // 4. Direct text node inside <body> is also audited.
+      await page.setContent(
+        `<!doctype html><html><body style="color:#eee;background:#fff">Unreadable body text</body></html>`,
+      );
+      const bodyTextRep = await auditPage(
+        page,
+        { name: "desktop-800", width: 800, height: 600, fontScale: 1 },
+        {
+          interaction: false,
+          checkLatch: false,
+          experimental: ["color-contrast"],
+        },
+      );
+      assert.ok(
+        bodyTextRep.findings.some(
+          (f) => f.rule === "color-contrast.apca-text" && f.selector === "body",
+        ),
+        "direct text children of <body> must be audited for APCA contrast",
+      );
+
+      // 5. Under forced-colors: active, color-contrast records CheckStatus "skipped".
       const fcRep = await auditPage(
         page,
         { name: "desktop-800", width: 800, height: 600, fontScale: 1 },
