@@ -1,5 +1,16 @@
 # Changelog
 
+## Release (2026-12-28)
+
+* @design-axioms/devtools 0.1.0-beta.1 (patch)
+
+#### :bug: Bug Fix
+* `@design-axioms/devtools`
+  * [#43](https://github.com/design-axioms/axiomatic-devtools/pull/43) chore(devtools): bump @design-axioms/interaction to 0.1.0-beta.1 ([@wycats](https://github.com/wycats))
+
+#### Committers: 1
+- Yehuda Katz ([@wycats](https://github.com/wycats))
+
 ## Release (2026-12-25)
 
 * @design-axioms/devtools 0.1.0-beta.0 (minor)
